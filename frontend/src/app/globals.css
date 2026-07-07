@@ -1,0 +1,238 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --cr-void: #050811;
+  --cr-deep: #080d1a;
+  --cr-surface: #0d1525;
+  --cr-elevated: #111d30;
+  --cr-border: rgba(56, 100, 180, 0.2);
+  --cr-border-bright: rgba(56, 100, 180, 0.45);
+  --cr-text: #e2eaff;
+  --cr-text-muted: #7a8db5;
+  --cr-text-dim: #3d527a;
+  --cr-accent: #2563ff;
+  --cr-accent-glow: rgba(37, 99, 255, 0.3);
+  --cr-critical: #ef4444;
+  --cr-critical-glow: rgba(239, 68, 68, 0.3);
+  --cr-high: #f97316;
+  --cr-medium: #eab308;
+  --cr-low: #22c55e;
+  --cr-minimal: #6b7280;
+  --cr-scan-line: rgba(37, 99, 255, 0.04);
+  --font-syne: "Syne", sans-serif;
+  --font-mono: "Space Mono", monospace;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    border-color: var(--cr-border);
+  }
+
+  body {
+    background-color: var(--cr-void);
+    color: var(--cr-text);
+    font-family: var(--font-syne);
+    min-height: 100vh;
+    overflow: hidden;
+  }
+
+  ::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--cr-deep);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--cr-border-bright);
+    border-radius: 2px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--cr-accent);
+  }
+}
+
+@layer components {
+  .glass-panel {
+    background: rgba(13, 21, 37, 0.7);
+    backdrop-filter: blur(16px) saturate(1.2);
+    border: 1px solid var(--cr-border);
+    box-shadow: 0 0 0 1px rgba(37, 99, 255, 0.05) inset,
+      0 4px 32px rgba(0, 0, 0, 0.4);
+  }
+
+  .glass-panel-elevated {
+    background: rgba(17, 29, 48, 0.85);
+    backdrop-filter: blur(20px) saturate(1.4);
+    border: 1px solid var(--cr-border-bright);
+    box-shadow: 0 0 0 1px rgba(37, 99, 255, 0.08) inset,
+      0 8px 48px rgba(0, 0, 0, 0.6),
+      0 0 60px rgba(37, 99, 255, 0.05);
+  }
+
+  .scan-lines {
+    background-image: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      var(--cr-scan-line) 2px,
+      var(--cr-scan-line) 4px
+    );
+    pointer-events: none;
+  }
+
+  .severity-critical {
+    color: var(--cr-critical);
+    text-shadow: 0 0 8px var(--cr-critical-glow);
+  }
+
+  .severity-high { color: var(--cr-high); }
+  .severity-medium { color: var(--cr-medium); }
+  .severity-low { color: var(--cr-low); }
+  .severity-minimal { color: var(--cr-minimal); }
+
+  .accent-glow {
+    box-shadow: 0 0 20px var(--cr-accent-glow);
+  }
+
+  .critical-glow {
+    box-shadow: 0 0 20px var(--cr-critical-glow);
+  }
+
+  .data-tag {
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 2px;
+    background: rgba(37, 99, 255, 0.12);
+    border: 1px solid rgba(37, 99, 255, 0.25);
+    color: var(--cr-text-muted);
+  }
+
+  .pulse-critical {
+    animation: pulse-critical 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  .radar-spin {
+    animation: radar-spin 4s linear infinite;
+  }
+
+  .blink-cursor::after {
+    content: "█";
+    animation: blink 1s step-end infinite;
+    color: var(--cr-accent);
+  }
+}
+
+@layer utilities {
+  .text-cr-text { color: var(--cr-text); }
+  .text-cr-muted { color: var(--cr-text-muted); }
+  .text-cr-dim { color: var(--cr-text-dim); }
+  .text-cr-accent { color: var(--cr-accent); }
+  .text-cr-critical { color: var(--cr-critical); }
+  .text-cr-high { color: var(--cr-high); }
+  .text-cr-medium { color: var(--cr-medium); }
+  .text-cr-low { color: var(--cr-low); }
+
+  .bg-cr-void { background-color: var(--cr-void); }
+  .bg-cr-deep { background-color: var(--cr-deep); }
+  .bg-cr-surface { background-color: var(--cr-surface); }
+  .bg-cr-elevated { background-color: var(--cr-elevated); }
+
+  .border-cr { border-color: var(--cr-border); }
+  .border-cr-bright { border-color: var(--cr-border-bright); }
+
+  .font-syne { font-family: var(--font-syne); }
+  .font-mono { font-family: var(--font-mono); }
+
+  .scrollbar-thin::-webkit-scrollbar { width: 4px; }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+  .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
+}
+
+@keyframes pulse-critical {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+@keyframes radar-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@keyframes slide-in-right {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes slide-in-left {
+  from { transform: translateX(-100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes fade-up {
+  from { transform: translateY(12px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.animate-slide-right { animation: slide-in-right 0.3s ease-out; }
+.animate-slide-left { animation: slide-in-left 0.3s ease-out; }
+.animate-fade-up { animation: fade-up 0.4s ease-out; }
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--cr-surface) 25%,
+    var(--cr-elevated) 50%,
+    var(--cr-surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+.mapboxgl-popup-content {
+  background: var(--cr-elevated) !important;
+  border: 1px solid var(--cr-border-bright) !important;
+  border-radius: 6px !important;
+  color: var(--cr-text) !important;
+  padding: 12px !important;
+  font-family: var(--font-syne) !important;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6) !important;
+}
+
+.mapboxgl-popup-tip {
+  border-top-color: var(--cr-elevated) !important;
+  border-bottom-color: var(--cr-elevated) !important;
+}
+
+.mapboxgl-ctrl-group {
+  background: var(--cr-surface) !important;
+  border: 1px solid var(--cr-border) !important;
+}
+
+.mapboxgl-ctrl-group button {
+  background: transparent !important;
+  color: var(--cr-text-muted) !important;
+}
+
+.mapboxgl-ctrl-group button:hover {
+  background: var(--cr-elevated) !important;
+}

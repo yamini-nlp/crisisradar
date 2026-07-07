@@ -1,0 +1,288 @@
+version: "3.9"
+
+x-common-env: &common-env
+  DATABASE_URL: postgresql://crisisradar:crisisradar_secret@postgres:5432/crisisradar
+  REDIS_URL: redis://redis:6379/0
+  RABBITMQ_URL: amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar
+  CELERY_BROKER_URL: amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar
+  CELERY_RESULT_BACKEND: redis://redis:6379/1
+  SECRET_KEY: ${SECRET_KEY:-super-secret-change-in-production-32chars}
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  MAPBOX_PUBLIC_TOKEN: ${MAPBOX_PUBLIC_TOKEN:-}
+  USGS_API_URL: https://earthquake.usgs.gov/fdsnws/event/1
+  NASA_EONET_API_URL: https://eonet.gsfc.nasa.gov/api/v3
+  RELIEFWEB_API_URL: https://api.reliefweb.int/v1
+  ALLOWED_ORIGINS: ""
+
+services:
+  postgres:
+    image: imresamu/postgis:16-3.4
+    platform: linux/arm64
+    container_name: cr_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: crisisradar
+      POSTGRES_USER: crisisradar
+      POSTGRES_PASSWORD: crisisradar_secret
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres-init.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U crisisradar -d crisisradar" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cr_network
+
+  redis:
+    image: redis:7-alpine
+    container_name: cr_redis
+    restart: unless-stopped
+    command: redis-server --maxmemory 512mb --maxmemory-policy allkeys-lru --save 60 1
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cr_network
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: cr_rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: crisisradar
+      RABBITMQ_DEFAULT_PASS: crisisradar_secret
+      RABBITMQ_DEFAULT_VHOST: crisisradar
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - cr_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: cr_backend
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+    volumes:
+      - ml_models:/app/ml/models
+      - ml_features:/app/ml/feature_store
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 15s
+      retries: 10
+      start_period: 120s
+
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: cr_celery_worker
+    restart: unless-stopped
+    command: celery -A app.workers.celery_app worker -Q ingestion,ml,nlp,alerts,quality -c 4 -l INFO
+    environment:
+      <<: *common-env
+    volumes:
+      - ml_models:/app/ml/models
+      - ml_features:/app/ml/feature_store
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - cr_network
+
+  celery_beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: cr_celery_beat
+    restart: unless-stopped
+    command: celery -A app.workers.celery_app beat -l INFO --scheduler celery.beat.PersistentScheduler
+    environment:
+      <<: *common-env
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - cr_network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: cr_frontend
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+      NEXT_PUBLIC_WS_URL: ws://localhost:8000/ws/events
+      NEXT_PUBLIC_MAPBOX_TOKEN: ${MAPBOX_PUBLIC_TOKEN:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks:
+      - cr_network
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: cr_prometheus
+    restart: unless-stopped
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=30d"
+      - "--web.enable-lifecycle"
+    ports:
+      - "9090:9090"
+    networks:
+      - cr_network
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: cr_grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-crisisradar_admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: http://localhost:3001
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    networks:
+      - cr_network
+
+  airflow-db:
+    image: postgres:16-alpine
+    platform: linux/arm64
+    container_name: cr_airflow_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow_secret
+    volumes:
+      - airflow_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U airflow" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cr_network
+
+  airflow-webserver:
+    image: apache/airflow:2.10.2
+    platform: linux/arm64
+    container_name: cr_airflow_webserver
+    restart: unless-stopped
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow_secret@airflow-db:5432/airflow
+      AIRFLOW__CELERY__BROKER_URL: amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar
+      AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow_secret@airflow-db:5432/airflow
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-Wy4ld7N_SV2iMEMpGJEU5ESS3eAvzHAjgkqGmjT3lm0=}
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-crisisradar_airflow_secret}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      CRISISRADAR_DB_URL: postgresql://crisisradar:crisisradar_secret@postgres:5432/crisisradar
+      CRISISRADAR_API_URL: http://backend:8000
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - airflow_logs:/opt/airflow/logs
+    command: webserver
+    ports:
+      - "8080:8080"
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "--fail", "http://localhost:8080/health" ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    networks:
+      - cr_network
+
+  airflow-scheduler:
+    image: apache/airflow:2.10.2
+    platform: linux/arm64
+    container_name: cr_airflow_scheduler
+    restart: unless-stopped
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow_secret@airflow-db:5432/airflow
+      AIRFLOW__CELERY__BROKER_URL: amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar
+      AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow_secret@airflow-db:5432/airflow
+      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-Wy4ld7N_SV2iMEMpGJEU5ESS3eAvzHAjgkqGmjT3lm0=}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      CRISISRADAR_DB_URL: postgresql://crisisradar:crisisradar_secret@postgres:5432/crisisradar
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - airflow_logs:/opt/airflow/logs
+    command: scheduler
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+    networks:
+      - cr_network
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+  ml_models:
+  ml_features:
+  prometheus_data:
+  grafana_data:
+  airflow_db_data:
+  airflow_logs:
+
+
+networks:
+  cr_network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16

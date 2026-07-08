@@ -228,3 +228,4 @@ class GeospatialClusteringService:
             if dist <= radius_km:
                 results.append((event, round(dist, 2)))
         return sorted(results, key=lambda x: x[1])
+        

@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from app.core.logging import get_logger
 from app.domain.entities.crisis_event import CrisisEvent, NLPSummary
@@ -22,12 +22,14 @@ class NLPProcessor:
     def _load_spacy(self) -> None:
         try:
             import spacy
+
             try:
                 self._spacy_model = spacy.load("en_core_web_sm")
                 logger.info("spacy_model_loaded")
             except OSError:
                 logger.warning("spacy_model_not_found_downloading")
                 import subprocess
+
                 subprocess.run(["python", "-m", "spacy", "download", "en_core_web_sm"], check=True)
                 self._spacy_model = spacy.load("en_core_web_sm")
         except Exception as exc:
@@ -36,6 +38,7 @@ class NLPProcessor:
     def _load_transformers(self) -> None:
         try:
             from transformers import pipeline
+
             self._sentiment_analyzer = pipeline(
                 "sentiment-analysis",
                 model="distilbert-base-uncased-finetuned-sst-2-english",
@@ -52,24 +55,29 @@ class NLPProcessor:
             return "en"
         try:
             from langdetect import detect
+
             return detect(text)
         except Exception:
             return "en"
 
-    def _extract_entities(self, text: str) -> List[Dict[str, Any]]:
+    def _extract_entities(self, text: str) -> list[dict[str, Any]]:
         if not self._spacy_model or not text:
             return []
         try:
             doc = self._spacy_model(text[:1000])
             entities = []
             for ent in doc.ents:
-                entities.append({
-                    "text": ent.text,
-                    "label": ent.label_,
-                    "description": self._spacy_model.vocab.strings[ent.label_] if ent.label_ else "",
-                    "start": ent.start_char,
-                    "end": ent.end_char,
-                })
+                entities.append(
+                    {
+                        "text": ent.text,
+                        "label": ent.label_,
+                        "description": self._spacy_model.vocab.strings[ent.label_]
+                        if ent.label_
+                        else "",
+                        "start": ent.start_char,
+                        "end": ent.end_char,
+                    }
+                )
             seen = set()
             unique_entities = []
             for ent in entities:
@@ -82,19 +90,24 @@ class NLPProcessor:
             logger.warning("entity_extraction_failed", error=str(exc))
             return []
 
-    def _extract_keywords(self, text: str) -> List[str]:
+    def _extract_keywords(self, text: str) -> list[str]:
         if not self._spacy_model or not text:
             return []
         try:
             doc = self._spacy_model(text[:2000])
             keywords = []
             for chunk in doc.noun_chunks:
-                if len(chunk.text) > 3 and not chunk.text.lower() in self._get_stopwords():
+                if len(chunk.text) > 3 and chunk.text.lower() not in self._get_stopwords():
                     keywords.append(chunk.text.lower())
             for token in doc:
-                if token.is_alpha and not token.is_stop and token.pos_ in ("NOUN", "PROPN", "ADJ") and len(token.text) > 3:
-                    if token.lemma_.lower() not in keywords:
-                        keywords.append(token.lemma_.lower())
+                if (
+                    token.is_alpha
+                    and not token.is_stop
+                    and token.pos_ in ("NOUN", "PROPN", "ADJ")
+                    and len(token.text) > 3
+                    and token.lemma_.lower() not in keywords
+                ):
+                    keywords.append(token.lemma_.lower())
 
             seen = set()
             unique_keywords = []
@@ -110,7 +123,7 @@ class NLPProcessor:
     def _get_stopwords(self) -> set:
         return {"the", "a", "an", "this", "that", "these", "those", "it", "its", "they", "their"}
 
-    def _analyze_sentiment(self, text: str) -> Tuple[float, str]:
+    def _analyze_sentiment(self, text: str) -> tuple[float, str]:
         if not text:
             return 0.0, "neutral"
 
@@ -130,12 +143,28 @@ class NLPProcessor:
 
         return self._rule_based_sentiment(text)
 
-    def _rule_based_sentiment(self, text: str) -> Tuple[float, str]:
+    def _rule_based_sentiment(self, text: str) -> tuple[float, str]:
         text_lower = text.lower()
         negative_words = {
-            "disaster", "catastrophe", "tragedy", "death", "kill", "destroy", "crisis",
-            "emergency", "critical", "severe", "devastating", "casualties", "collapse",
-            "explosion", "attack", "violence", "flood", "fire", "earthquake"
+            "disaster",
+            "catastrophe",
+            "tragedy",
+            "death",
+            "kill",
+            "destroy",
+            "crisis",
+            "emergency",
+            "critical",
+            "severe",
+            "devastating",
+            "casualties",
+            "collapse",
+            "explosion",
+            "attack",
+            "violence",
+            "flood",
+            "fire",
+            "earthquake",
         }
         positive_words = {"rescue", "recovery", "relief", "aid", "help", "safe", "evacuated"}
 
@@ -178,7 +207,7 @@ class NLPProcessor:
                 break
         return summary.strip() or text[:max_length]
 
-    def _generate_embedding(self, text: str) -> List[float]:
+    def _generate_embedding(self, text: str) -> list[float]:
         if not text:
             return [0.0] * 384
 
@@ -213,7 +242,7 @@ class NLPProcessor:
             embedding_vector=embedding,
         )
 
-    async def batch_process(self, events: List[CrisisEvent]) -> List[NLPSummary]:
+    async def batch_process(self, events: list[CrisisEvent]) -> list[NLPSummary]:
         results = []
         for event in events:
             try:

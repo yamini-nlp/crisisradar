@@ -1,4 +1,4 @@
-from prometheus_client import Counter, Gauge, Histogram, Summary, Info
+from prometheus_client import Counter, Gauge, Histogram, Info
 
 APP_INFO = Info(
     "crisisradar_app",
@@ -150,12 +150,14 @@ NLP_PROCESSING_DURATION = Histogram(
 
 
 def initialize_app_info(version: str, environment: str) -> None:
-    APP_INFO.info({
-        "version": version,
-        "environment": environment,
-        "python_runtime": "3.12",
-        "framework": "fastapi",
-    })
+    APP_INFO.info(
+        {
+            "version": version,
+            "environment": environment,
+            "python_runtime": "3.12",
+            "framework": "fastapi",
+        }
+    )
 
 
 def record_ingestion(source: str, count: int, duration_seconds: float, success: bool) -> None:
@@ -170,8 +172,9 @@ def record_source_health(source: str, is_open: bool, failures: int, response_ms:
     SOURCE_RESPONSE_TIME_MS.labels(source=source).set(response_ms)
 
 
-def record_data_quality(source: str, completeness: float, freshness: float,
-                        consistency: float, validity: float) -> None:
+def record_data_quality(
+    source: str, completeness: float, freshness: float, consistency: float, validity: float
+) -> None:
     DATA_QUALITY_SCORE.labels(source=source, dimension="completeness").set(completeness)
     DATA_QUALITY_SCORE.labels(source=source, dimension="freshness").set(freshness)
     DATA_QUALITY_SCORE.labels(source=source, dimension="consistency").set(consistency)

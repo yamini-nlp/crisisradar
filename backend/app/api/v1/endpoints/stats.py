@@ -1,21 +1,14 @@
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select, and_
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.schemas import (
     AlertRuleCreateSchema,
-    AlertSchema,
-    CrisisClusterSchema,
-    DataQualitySchema,
     EventStatsSchema,
-    ModelVersionSchema,
-    SourceHealthSchema,
-    TrendAnalysisSchema,
-    PaginatedResponse,
 )
 from app.core.logging import get_logger
 from app.infrastructure.database.models.orm_models import (
@@ -30,7 +23,6 @@ from app.infrastructure.database.models.orm_models import (
     SourceHealthModel,
 )
 from app.infrastructure.database.session import get_db
-from app.domain.entities.crisis_event import AlertRule, IngestionSource
 
 logger = get_logger(__name__)
 
@@ -70,19 +62,23 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     avg_severity = float(avg_severity_result.scalar() or 0.0)
 
     critical_result = await db.execute(
-        select(func.count(SeverityScoreModel.id)).where(SeverityScoreModel.severity_level == "critical")
+        select(func.count(SeverityScoreModel.id)).where(
+            SeverityScoreModel.severity_level == "critical"
+        )
     )
     critical_events = critical_result.scalar() or 0
 
     type_counts_result = await db.execute(
-        select(EventModel.event_type, func.count(EventModel.id).label("cnt"))
-        .group_by(EventModel.event_type)
+        select(EventModel.event_type, func.count(EventModel.id).label("cnt")).group_by(
+            EventModel.event_type
+        )
     )
     events_by_type = {row.event_type: row.cnt for row in type_counts_result}
 
     source_counts_result = await db.execute(
-        select(EventModel.source, func.count(EventModel.id).label("cnt"))
-        .group_by(EventModel.source)
+        select(EventModel.source, func.count(EventModel.id).label("cnt")).group_by(
+            EventModel.source
+        )
     )
     events_by_source = {row.source: row.cnt for row in source_counts_result}
 
@@ -98,13 +94,14 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     total_recent = events_last_7d or 1
     anomaly_result = await db.execute(
         select(func.count(AnomalyDetectionModel.id)).where(
-            and_(AnomalyDetectionModel.is_anomaly == True, AnomalyDetectionModel.detected_at >= week_ago)
+            and_(AnomalyDetectionModel.is_anomaly, AnomalyDetectionModel.detected_at >= week_ago)
         )
     )
     anomaly_count = anomaly_result.scalar() or 0
     anomaly_rate = round(anomaly_count / total_recent, 4)
 
     from app.infrastructure.database.models.orm_models import EscalationPredictionModel
+
     high_escalation_result = await db.execute(
         select(func.count(EscalationPredictionModel.id)).where(
             EscalationPredictionModel.probability_7d >= 0.7
@@ -130,11 +127,10 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
 @stats_router.get("/trends", summary="Temporal trend analysis")
 async def get_trends(
     interval: str = Query("day", regex="^(hour|day|week|month)$"),
-    event_type: Optional[str] = Query(None),
+    event_type: str | None = Query(None),
     days: int = Query(30, ge=1, le=365),
     db: AsyncSession = Depends(get_db),
 ):
-    from sqlalchemy import text
     end = datetime.utcnow()
     start = end - timedelta(days=days)
 
@@ -161,8 +157,8 @@ async def get_trends(
     trend_direction = "stable"
     trend_pct = 0.0
     if len(series) >= 2:
-        first_half = sum(r["count"] for r in series[:len(series)//2]) or 1
-        second_half = sum(r["count"] for r in series[len(series)//2:]) or 0
+        first_half = sum(r["count"] for r in series[: len(series) // 2]) or 1
+        second_half = sum(r["count"] for r in series[len(series) // 2 :]) or 0
         trend_pct = round((second_half - first_half) / first_half * 100, 2)
         if trend_pct > 10:
             trend_direction = "increasing"
@@ -192,19 +188,22 @@ async def list_clusters(db: AsyncSession = Depends(get_db)):
     output = []
     for c in clusters:
         from geoalchemy2.shape import to_shape
+
         centroid_shape = to_shape(c.centroid)
-        output.append({
-            "id": str(c.id),
-            "cluster_label": c.cluster_label,
-            "centroid": {"latitude": centroid_shape.y, "longitude": centroid_shape.x},
-            "event_count": c.event_count,
-            "radius_km": c.radius_km,
-            "dominant_event_type": c.dominant_event_type,
-            "average_severity": c.average_severity,
-            "bounding_box": c.bounding_box,
-            "created_at": c.created_at.isoformat(),
-            "updated_at": c.updated_at.isoformat(),
-        })
+        output.append(
+            {
+                "id": str(c.id),
+                "cluster_label": c.cluster_label,
+                "centroid": {"latitude": centroid_shape.y, "longitude": centroid_shape.x},
+                "event_count": c.event_count,
+                "radius_km": c.radius_km,
+                "dominant_event_type": c.dominant_event_type,
+                "average_severity": c.average_severity,
+                "bounding_box": c.bounding_box,
+                "created_at": c.created_at.isoformat(),
+                "updated_at": c.updated_at.isoformat(),
+            }
+        )
     return output
 
 
@@ -216,9 +215,10 @@ async def list_anomalies(
     db: AsyncSession = Depends(get_db),
 ):
     import math
+
     query = select(AnomalyDetectionModel)
     if anomalies_only:
-        query = query.where(AnomalyDetectionModel.is_anomaly == True)
+        query = query.where(AnomalyDetectionModel.is_anomaly)
     query = query.order_by(AnomalyDetectionModel.detected_at.desc())
 
     count_result = await db.execute(select(func.count()).select_from(query.subquery()))
@@ -228,16 +228,19 @@ async def list_anomalies(
     result = await db.execute(query)
     anomalies = result.scalars().all()
 
-    items = [{
-        "id": str(a.id),
-        "event_id": str(a.event_id),
-        "anomaly_score": a.anomaly_score,
-        "is_anomaly": a.is_anomaly,
-        "anomaly_type": a.anomaly_type,
-        "description": a.description,
-        "detected_at": a.detected_at.isoformat(),
-        "contributing_features": a.contributing_features,
-    } for a in anomalies]
+    items = [
+        {
+            "id": str(a.id),
+            "event_id": str(a.event_id),
+            "anomaly_score": a.anomaly_score,
+            "is_anomaly": a.is_anomaly,
+            "anomaly_type": a.anomaly_type,
+            "description": a.description,
+            "detected_at": a.detected_at.isoformat(),
+            "contributing_features": a.contributing_features,
+        }
+        for a in anomalies
+    ]
 
     return {
         "items": items,
@@ -252,10 +255,11 @@ async def list_anomalies(
 async def list_alerts(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
-    acknowledged: Optional[bool] = Query(None),
+    acknowledged: bool | None = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
     import math
+
     query = select(AlertModel)
     if acknowledged is not None:
         query = query.where(AlertModel.acknowledged == acknowledged)
@@ -268,19 +272,22 @@ async def list_alerts(
     result = await db.execute(query)
     alerts = result.scalars().all()
 
-    items = [{
-        "id": str(a.id),
-        "rule_id": str(a.rule_id),
-        "event_id": str(a.event_id) if a.event_id else None,
-        "title": a.title,
-        "message": a.message,
-        "severity": a.severity,
-        "triggered_at": a.triggered_at.isoformat(),
-        "delivery_status": a.delivery_status,
-        "acknowledged": a.acknowledged,
-        "acknowledged_by": a.acknowledged_by,
-        "reasoning": a.reasoning,
-    } for a in alerts]
+    items = [
+        {
+            "id": str(a.id),
+            "rule_id": str(a.rule_id),
+            "event_id": str(a.event_id) if a.event_id else None,
+            "title": a.title,
+            "message": a.message,
+            "severity": a.severity,
+            "triggered_at": a.triggered_at.isoformat(),
+            "delivery_status": a.delivery_status,
+            "acknowledged": a.acknowledged,
+            "acknowledged_by": a.acknowledged_by,
+            "reasoning": a.reasoning,
+        }
+        for a in alerts
+    ]
 
     return {
         "items": items,
@@ -297,6 +304,7 @@ async def create_alert_rule(
     db: AsyncSession = Depends(get_db),
 ):
     import uuid
+
     rule = AlertRuleModel(
         id=uuid.uuid4(),
         name=payload.name,
@@ -345,18 +353,21 @@ async def list_models(db: AsyncSession = Depends(get_db)):
         select(ModelVersionModel).order_by(ModelVersionModel.created_at.desc())
     )
     models = result.scalars().all()
-    return [{
-        "id": str(m.id),
-        "model_name": m.model_name,
-        "version": m.version,
-        "model_type": m.model_type,
-        "metrics": m.metrics,
-        "feature_importance": m.feature_importance,
-        "training_samples": m.training_samples,
-        "is_active": m.is_active,
-        "created_at": m.created_at.isoformat(),
-        "deployed_at": m.deployed_at.isoformat() if m.deployed_at else None,
-    } for m in models]
+    return [
+        {
+            "id": str(m.id),
+            "model_name": m.model_name,
+            "version": m.version,
+            "model_type": m.model_type,
+            "metrics": m.metrics,
+            "feature_importance": m.feature_importance,
+            "training_samples": m.training_samples,
+            "is_active": m.is_active,
+            "created_at": m.created_at.isoformat(),
+            "deployed_at": m.deployed_at.isoformat() if m.deployed_at else None,
+        }
+        for m in models
+    ]
 
 
 @quality_router.get("", summary="Data quality metrics")
@@ -366,7 +377,7 @@ async def get_quality(db: AsyncSession = Depends(get_db)):
     )
     metrics = result.scalars().all()
 
-    source_latest: Dict[str, Any] = {}
+    source_latest: dict[str, Any] = {}
     for m in metrics:
         if m.source not in source_latest:
             source_latest[m.source] = {
@@ -387,17 +398,22 @@ async def get_quality(db: AsyncSession = Depends(get_db)):
 
     source_health_result = await db.execute(select(SourceHealthModel))
     source_health = source_health_result.scalars().all()
-    health_list = [{
-        "source": sh.source,
-        "is_healthy": sh.is_healthy,
-        "consecutive_failures": sh.consecutive_failures,
-        "average_response_ms": sh.average_response_ms,
-        "events_ingested_24h": sh.events_ingested_24h,
-        "circuit_breaker_open": sh.circuit_breaker_open,
-        "last_successful_fetch": sh.last_successful_fetch.isoformat() if sh.last_successful_fetch else None,
-        "error_message": sh.error_message,
-        "checked_at": sh.checked_at.isoformat(),
-    } for sh in source_health]
+    health_list = [
+        {
+            "source": sh.source,
+            "is_healthy": sh.is_healthy,
+            "consecutive_failures": sh.consecutive_failures,
+            "average_response_ms": sh.average_response_ms,
+            "events_ingested_24h": sh.events_ingested_24h,
+            "circuit_breaker_open": sh.circuit_breaker_open,
+            "last_successful_fetch": sh.last_successful_fetch.isoformat()
+            if sh.last_successful_fetch
+            else None,
+            "error_message": sh.error_message,
+            "checked_at": sh.checked_at.isoformat(),
+        }
+        for sh in source_health
+    ]
 
     return {
         "quality_by_source": list(source_latest.values()),

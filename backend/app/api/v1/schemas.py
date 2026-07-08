@@ -1,12 +1,12 @@
 from datetime import datetime
-from enum import Enum
-from typing import Any, Dict, List, Optional
+from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class EventTypeEnum(str, Enum):
+class EventTypeEnum(StrEnum):
     EARTHQUAKE = "earthquake"
     WILDFIRE = "wildfire"
     FLOOD = "flood"
@@ -22,14 +22,14 @@ class EventTypeEnum(str, Enum):
     UNKNOWN = "unknown"
 
 
-class EventStatusEnum(str, Enum):
+class EventStatusEnum(StrEnum):
     ACTIVE = "active"
     MONITORING = "monitoring"
     RESOLVED = "resolved"
     ARCHIVED = "archived"
 
 
-class SeverityLevelEnum(str, Enum):
+class SeverityLevelEnum(StrEnum):
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"
@@ -37,7 +37,7 @@ class SeverityLevelEnum(str, Enum):
     MINIMAL = "minimal"
 
 
-class IngestionSourceEnum(str, Enum):
+class IngestionSourceEnum(StrEnum):
     USGS = "usgs"
     NASA_EONET = "nasa_eonet"
     RELIEFWEB = "reliefweb"
@@ -50,7 +50,7 @@ class GeoPointSchema(BaseModel):
 
     latitude: float = Field(ge=-90.0, le=90.0)
     longitude: float = Field(ge=-180.0, le=180.0)
-    altitude_meters: Optional[float] = None
+    altitude_meters: float | None = None
 
 
 class SeverityScoreSchema(BaseModel):
@@ -61,10 +61,10 @@ class SeverityScoreSchema(BaseModel):
     confidence_lower: float
     confidence_upper: float
     severity_level: SeverityLevelEnum
-    feature_contributions: Dict[str, float] = Field(default_factory=dict)
+    feature_contributions: dict[str, float] = Field(default_factory=dict)
     model_version: str
     computed_at: datetime
-    explanation: Dict[str, Any] = Field(default_factory=dict)
+    explanation: dict[str, Any] = Field(default_factory=dict)
 
 
 class EscalationPredictionSchema(BaseModel):
@@ -73,12 +73,12 @@ class EscalationPredictionSchema(BaseModel):
     id: UUID
     probability_7d: float = Field(ge=0.0, le=1.0)
     confidence: float = Field(ge=0.0, le=1.0)
-    top_factors: List[Dict[str, Any]] = Field(default_factory=list)
-    shap_values: Dict[str, float] = Field(default_factory=dict)
+    top_factors: list[dict[str, Any]] = Field(default_factory=list)
+    shap_values: dict[str, float] = Field(default_factory=dict)
     model_version: str
     predicted_at: datetime
     reasoning: str
-    limitations: List[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
 
 
 class AnomalyDetectionSchema(BaseModel):
@@ -88,7 +88,7 @@ class AnomalyDetectionSchema(BaseModel):
     anomaly_score: float
     is_anomaly: bool
     anomaly_type: str
-    contributing_features: Dict[str, float] = Field(default_factory=dict)
+    contributing_features: dict[str, float] = Field(default_factory=dict)
     detected_at: datetime
     description: str
 
@@ -98,8 +98,8 @@ class NLPSummarySchema(BaseModel):
 
     id: UUID
     summary_text: str
-    entities: List[Dict[str, Any]] = Field(default_factory=list)
-    keywords: List[str] = Field(default_factory=list)
+    entities: list[dict[str, Any]] = Field(default_factory=list)
+    keywords: list[str] = Field(default_factory=list)
     sentiment_score: float
     sentiment_label: str
     detected_language: str
@@ -115,31 +115,31 @@ class CrisisEventListItemSchema(BaseModel):
     event_type: EventTypeEnum
     status: EventStatusEnum
     title: str
-    location: Optional[GeoPointSchema] = None
+    location: GeoPointSchema | None = None
     location_name: str
     country_code: str
     region: str
-    magnitude: Optional[float] = None
+    magnitude: float | None = None
     magnitude_unit: str
-    affected_population: Optional[int] = None
-    casualty_count: Optional[int] = None
+    affected_population: int | None = None
+    casualty_count: int | None = None
     confidence_score: float
     source_url: str
     occurred_at: datetime
     ingested_at: datetime
-    severity_score: Optional[SeverityScoreSchema] = None
-    tags: List[str] = Field(default_factory=list)
-    cluster_id: Optional[UUID] = None
+    severity_score: SeverityScoreSchema | None = None
+    tags: list[str] = Field(default_factory=list)
+    cluster_id: UUID | None = None
 
 
 class CrisisEventDetailSchema(CrisisEventListItemSchema):
     description: str
-    affected_area_km2: Optional[float] = None
-    displacement_count: Optional[int] = None
-    raw_data: Dict[str, Any] = Field(default_factory=dict)
-    escalation_prediction: Optional[EscalationPredictionSchema] = None
-    anomaly_detection: Optional[AnomalyDetectionSchema] = None
-    nlp_summary: Optional[NLPSummarySchema] = None
+    affected_area_km2: float | None = None
+    displacement_count: int | None = None
+    raw_data: dict[str, Any] = Field(default_factory=dict)
+    escalation_prediction: EscalationPredictionSchema | None = None
+    anomaly_detection: AnomalyDetectionSchema | None = None
+    nlp_summary: NLPSummarySchema | None = None
     updated_at: datetime
 
 
@@ -153,7 +153,7 @@ class CrisisClusterSchema(BaseModel):
     radius_km: float
     dominant_event_type: EventTypeEnum
     average_severity: float
-    bounding_box: Optional[Dict[str, float]] = None
+    bounding_box: dict[str, float] | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -168,7 +168,7 @@ class AnomalyListItemSchema(BaseModel):
     anomaly_type: str
     description: str
     detected_at: datetime
-    contributing_features: Dict[str, float] = Field(default_factory=dict)
+    contributing_features: dict[str, float] = Field(default_factory=dict)
 
 
 class AlertSchema(BaseModel):
@@ -176,29 +176,29 @@ class AlertSchema(BaseModel):
 
     id: UUID
     rule_id: UUID
-    event_id: Optional[UUID] = None
-    cluster_id: Optional[UUID] = None
+    event_id: UUID | None = None
+    cluster_id: UUID | None = None
     title: str
     message: str
     severity: SeverityLevelEnum
     triggered_at: datetime
-    delivered_at: Optional[datetime] = None
+    delivered_at: datetime | None = None
     delivery_status: str
     acknowledged: bool
-    acknowledged_by: Optional[str] = None
-    acknowledged_at: Optional[datetime] = None
-    reasoning: Dict[str, Any] = Field(default_factory=dict)
+    acknowledged_by: str | None = None
+    acknowledged_at: datetime | None = None
+    reasoning: dict[str, Any] = Field(default_factory=dict)
 
 
 class AlertRuleCreateSchema(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: str = Field(default="")
     rule_type: str = Field(default="threshold")
-    conditions: Dict[str, Any] = Field(default_factory=dict)
-    notification_channels: List[str] = Field(default_factory=list)
-    webhook_url: Optional[str] = None
-    email_recipients: List[str] = Field(default_factory=list)
-    slack_channel: Optional[str] = None
+    conditions: dict[str, Any] = Field(default_factory=dict)
+    notification_channels: list[str] = Field(default_factory=list)
+    webhook_url: str | None = None
+    email_recipients: list[str] = Field(default_factory=list)
+    slack_channel: str | None = None
     cooldown_minutes: int = Field(default=60, ge=1, le=10080)
 
 
@@ -219,13 +219,13 @@ class ModelVersionSchema(BaseModel):
     model_name: str
     version: str
     model_type: str
-    metrics: Dict[str, float] = Field(default_factory=dict)
-    feature_importance: Dict[str, float] = Field(default_factory=dict)
+    metrics: dict[str, float] = Field(default_factory=dict)
+    feature_importance: dict[str, float] = Field(default_factory=dict)
     training_samples: int
     training_duration_seconds: float
     is_active: bool
     created_at: datetime
-    deployed_at: Optional[datetime] = None
+    deployed_at: datetime | None = None
 
 
 class DataQualitySchema(BaseModel):
@@ -243,7 +243,7 @@ class DataQualitySchema(BaseModel):
     duplicate_rate: float
     schema_drift_detected: bool
     measured_at: datetime
-    details: Dict[str, Any] = Field(default_factory=dict)
+    details: dict[str, Any] = Field(default_factory=dict)
 
 
 class SourceHealthSchema(BaseModel):
@@ -251,18 +251,18 @@ class SourceHealthSchema(BaseModel):
 
     source: IngestionSourceEnum
     is_healthy: bool
-    last_successful_fetch: Optional[datetime] = None
-    last_failed_fetch: Optional[datetime] = None
+    last_successful_fetch: datetime | None = None
+    last_failed_fetch: datetime | None = None
     consecutive_failures: int
     average_response_ms: float
     events_ingested_24h: int
     circuit_breaker_open: bool
     checked_at: datetime
-    error_message: Optional[str] = None
+    error_message: str | None = None
 
 
 class PaginatedResponse(BaseModel):
-    items: List[Any]
+    items: list[Any]
     total: int
     page: int
     page_size: int
@@ -276,9 +276,9 @@ class EventStatsSchema(BaseModel):
     events_last_7d: int
     average_severity: float
     critical_events: int
-    events_by_type: Dict[str, int]
-    events_by_source: Dict[str, int]
-    top_affected_countries: List[Dict[str, Any]]
+    events_by_type: dict[str, int]
+    events_by_source: dict[str, int]
+    top_affected_countries: list[dict[str, Any]]
     anomaly_rate: float
     high_escalation_count: int
 
@@ -297,37 +297,37 @@ class TokenResponseSchema(BaseModel):
 class TimeSeriesPointSchema(BaseModel):
     timestamp: datetime
     count: int
-    average_severity: Optional[float] = None
-    event_type: Optional[str] = None
+    average_severity: float | None = None
+    event_type: str | None = None
 
 
 class TrendAnalysisSchema(BaseModel):
     interval: str
-    event_type: Optional[str] = None
+    event_type: str | None = None
     start_date: datetime
     end_date: datetime
-    series: List[TimeSeriesPointSchema]
+    series: list[TimeSeriesPointSchema]
     total_events: int
     trend_direction: str
     trend_percentage_change: float
-    anomaly_periods: List[datetime] = Field(default_factory=list)
+    anomaly_periods: list[datetime] = Field(default_factory=list)
 
 
 class EventFilterSchema(BaseModel):
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=50, ge=1, le=200)
-    event_types: Optional[List[EventTypeEnum]] = None
-    sources: Optional[List[IngestionSourceEnum]] = None
-    status: Optional[EventStatusEnum] = None
-    min_severity: Optional[float] = Field(default=None, ge=0.0, le=10.0)
-    max_severity: Optional[float] = Field(default=None, ge=0.0, le=10.0)
-    start_date: Optional[datetime] = None
-    end_date: Optional[datetime] = None
-    country_code: Optional[str] = None
-    search_query: Optional[str] = None
+    event_types: list[EventTypeEnum] | None = None
+    sources: list[IngestionSourceEnum] | None = None
+    status: EventStatusEnum | None = None
+    min_severity: float | None = Field(default=None, ge=0.0, le=10.0)
+    max_severity: float | None = Field(default=None, ge=0.0, le=10.0)
+    start_date: datetime | None = None
+    end_date: datetime | None = None
+    country_code: str | None = None
+    search_query: str | None = None
     sort_by: str = "occurred_at"
     sort_desc: bool = True
-    min_latitude: Optional[float] = Field(default=None, ge=-90, le=90)
-    max_latitude: Optional[float] = Field(default=None, ge=-90, le=90)
-    min_longitude: Optional[float] = Field(default=None, ge=-180, le=180)
-    max_longitude: Optional[float] = Field(default=None, ge=-180, le=180)
+    min_latitude: float | None = Field(default=None, ge=-90, le=90)
+    max_latitude: float | None = Field(default=None, ge=-90, le=90)
+    min_longitude: float | None = Field(default=None, ge=-180, le=180)
+    max_longitude: float | None = Field(default=None, ge=-180, le=180)

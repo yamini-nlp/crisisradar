@@ -1,6 +1,4 @@
 import uuid
-from datetime import datetime
-from typing import Any, Dict, List, Optional
 
 from geoalchemy2 import Geography
 from sqlalchemy import (
@@ -62,12 +60,22 @@ class EventModel(Base):
     cluster_id = Column(UUID(as_uuid=True), ForeignKey("crisis_clusters.id"), nullable=True)
     occurred_at = Column(DateTime(timezone=True), nullable=False, default=func.now())
     ingested_at = Column(DateTime(timezone=True), nullable=False, default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=func.now(), onupdate=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=func.now(), onupdate=func.now()
+    )
 
-    severity_score = relationship("SeverityScoreModel", back_populates="event", uselist=False, lazy="select")
-    escalation_prediction = relationship("EscalationPredictionModel", back_populates="event", uselist=False, lazy="select")
-    anomaly_detection = relationship("AnomalyDetectionModel", back_populates="event", uselist=False, lazy="select")
-    nlp_summary = relationship("NLPSummaryModel", back_populates="event", uselist=False, lazy="select")
+    severity_score = relationship(
+        "SeverityScoreModel", back_populates="event", uselist=False, lazy="select"
+    )
+    escalation_prediction = relationship(
+        "EscalationPredictionModel", back_populates="event", uselist=False, lazy="select"
+    )
+    anomaly_detection = relationship(
+        "AnomalyDetectionModel", back_populates="event", uselist=False, lazy="select"
+    )
+    nlp_summary = relationship(
+        "NLPSummaryModel", back_populates="event", uselist=False, lazy="select"
+    )
     cluster = relationship("CrisisClusterModel", back_populates="events", foreign_keys=[cluster_id])
 
 
@@ -79,7 +87,9 @@ class SeverityScoreModel(Base):
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    event_id = Column(UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), unique=True, nullable=False)
+    event_id = Column(
+        UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
     score = Column(Float, nullable=False)
     confidence_lower = Column(Float, nullable=False, default=0.0)
     confidence_upper = Column(Float, nullable=False, default=10.0)
@@ -100,7 +110,9 @@ class EscalationPredictionModel(Base):
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    event_id = Column(UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), unique=True, nullable=False)
+    event_id = Column(
+        UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
     probability_7d = Column(Float, nullable=False)
     confidence = Column(Float, nullable=False)
     top_factors = Column(JSONB, default=list)
@@ -122,7 +134,9 @@ class AnomalyDetectionModel(Base):
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    event_id = Column(UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), unique=True, nullable=False)
+    event_id = Column(
+        UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
     anomaly_score = Column(Float, nullable=False)
     is_anomaly = Column(Boolean, default=False)
     anomaly_type = Column(String(100), default="")
@@ -149,9 +163,13 @@ class CrisisClusterModel(Base):
     average_severity = Column(Float, default=0.0)
     bounding_box = Column(JSONB, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=func.now(), onupdate=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=func.now(), onupdate=func.now()
+    )
 
-    events = relationship("EventModel", back_populates="cluster", foreign_keys=[EventModel.cluster_id])
+    events = relationship(
+        "EventModel", back_populates="cluster", foreign_keys=[EventModel.cluster_id]
+    )
 
 
 class AlertRuleModel(Base):
@@ -170,7 +188,9 @@ class AlertRuleModel(Base):
     cooldown_minutes = Column(Integer, default=60)
     created_by = Column(String(255), default="")
     created_at = Column(DateTime(timezone=True), nullable=False, default=func.now())
-    updated_at = Column(DateTime(timezone=True), nullable=False, default=func.now(), onupdate=func.now())
+    updated_at = Column(
+        DateTime(timezone=True), nullable=False, default=func.now(), onupdate=func.now()
+    )
 
     alerts = relationship("AlertModel", back_populates="rule")
 
@@ -204,12 +224,12 @@ class AlertModel(Base):
 
 class NLPSummaryModel(Base):
     __tablename__ = "nlp_summaries"
-    __table_args__ = (
-        Index("ix_nlp_event_id", "event_id"),
-    )
+    __table_args__ = (Index("ix_nlp_event_id", "event_id"),)
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    event_id = Column(UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), unique=True, nullable=False)
+    event_id = Column(
+        UUID(as_uuid=True), ForeignKey("events.id", ondelete="CASCADE"), unique=True, nullable=False
+    )
     summary_text = Column(Text, default="")
     entities = Column(JSONB, default=list)
     keywords = Column(ARRAY(String), default=list)
@@ -267,9 +287,7 @@ class DataQualityMetricModel(Base):
 
 class SourceHealthModel(Base):
     __tablename__ = "source_health"
-    __table_args__ = (
-        UniqueConstraint("source", name="uq_source_health_source"),
-    )
+    __table_args__ = (UniqueConstraint("source", name="uq_source_health_source"),)
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     source = Column(String(50), nullable=False)

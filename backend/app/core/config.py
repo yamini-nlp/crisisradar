@@ -1,11 +1,13 @@
 from functools import lru_cache
-from typing import List, Optional
-from pydantic import field_validator, PostgresDsn, RedisDsn, AmqpDsn
+
+from pydantic import AmqpDsn, PostgresDsn, RedisDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore"
+    )
 
     APP_NAME: str = "CrisisRadar"
     APP_VERSION: str = "1.0.0"
@@ -46,9 +48,9 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     ALERT_FROM_EMAIL: str = "alerts@crisisradar.io"
 
-    SLACK_WEBHOOK_URL: Optional[str] = None
+    SLACK_WEBHOOK_URL: str | None = None
 
-    ALLOWED_ORIGINS: List[str] = ["http://localhost:3000"]
+    ALLOWED_ORIGINS: list[str] = ["http://localhost:3000"]
     RATE_LIMIT_REQUESTS: int = 100
     RATE_LIMIT_PERIOD_SECONDS: int = 60
 
@@ -71,7 +73,7 @@ class Settings(BaseSettings):
         return v
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
     return Settings()
 

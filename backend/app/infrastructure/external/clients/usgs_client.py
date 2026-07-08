@@ -1,6 +1,5 @@
-import asyncio
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 
@@ -24,7 +23,7 @@ class CircuitBreaker:
         self._failure_threshold = failure_threshold
         self._timeout_seconds = timeout_seconds
         self._failure_count = 0
-        self._last_failure_time: Optional[datetime] = None
+        self._last_failure_time: datetime | None = None
         self._is_open = False
 
     @property
@@ -56,7 +55,7 @@ class USGSClient:
             failure_threshold=settings.CIRCUIT_BREAKER_FAILURE_THRESHOLD,
             timeout_seconds=settings.CIRCUIT_BREAKER_TIMEOUT_SECONDS,
         )
-        self._http_client: Optional[httpx.AsyncClient] = None
+        self._http_client: httpx.AsyncClient | None = None
 
     async def __aenter__(self):
         self._http_client = httpx.AsyncClient(timeout=30.0, follow_redirects=True)
@@ -68,11 +67,11 @@ class USGSClient:
 
     async def fetch_recent_earthquakes(
         self,
-        start_time: Optional[datetime] = None,
-        end_time: Optional[datetime] = None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
         min_magnitude: float = 2.5,
         max_results: int = 2000,
-    ) -> List[CrisisEvent]:
+    ) -> list[CrisisEvent]:
         if self._circuit_breaker.is_open:
             logger.warning("usgs_circuit_open_skipping")
             raise RuntimeError(CIRCUIT_OPEN_EXCEPTION_MSG)
@@ -113,7 +112,7 @@ class USGSClient:
             logger.error("usgs_unexpected_error", error=str(exc))
             raise
 
-    def _parse_geojson(self, data: Dict[str, Any]) -> List[CrisisEvent]:
+    def _parse_geojson(self, data: dict[str, Any]) -> list[CrisisEvent]:
         events = []
         features = data.get("features", [])
         for feature in features:
@@ -122,11 +121,15 @@ class USGSClient:
                 if event is not None:
                     events.append(event)
             except Exception as exc:
-                logger.warning("usgs_parse_feature_error", error=str(exc), feature_id=feature.get("id", "unknown"))
+                logger.warning(
+                    "usgs_parse_feature_error",
+                    error=str(exc),
+                    feature_id=feature.get("id", "unknown"),
+                )
         logger.info("usgs_parsed_events", count=len(events), total_features=len(features))
         return events
 
-    def _parse_feature(self, feature: Dict[str, Any]) -> Optional[CrisisEvent]:
+    def _parse_feature(self, feature: dict[str, Any]) -> CrisisEvent | None:
         properties = feature.get("properties", {})
         geometry = feature.get("geometry", {})
 
@@ -149,11 +152,15 @@ class USGSClient:
         time_ms = properties.get("time", 0)
         occurred_at = datetime.utcfromtimestamp(time_ms / 1000) if time_ms else datetime.utcnow()
 
-        status_map = {"automatic": EventStatus.MONITORING, "reviewed": EventStatus.ACTIVE, "deleted": EventStatus.ARCHIVED}
+        status_map = {
+            "automatic": EventStatus.MONITORING,
+            "reviewed": EventStatus.ACTIVE,
+            "deleted": EventStatus.ARCHIVED,
+        }
         usgs_status = properties.get("status", "automatic")
         status = status_map.get(usgs_status, EventStatus.MONITORING)
 
-        alert_level = properties.get("alert")
+        properties.get("alert")
         depth_km = abs(altitude) if altitude is not None else None
 
         confidence = self._compute_confidence(properties)
@@ -165,7 +172,11 @@ class USGSClient:
             status=status,
             title=f"M{mag:.1f} Earthquake - {place}" if mag else f"Earthquake - {place}",
             description=self._build_description(properties, depth_km),
-            location=GeoPoint(latitude=latitude, longitude=longitude, altitude_meters=depth_km * 1000 if depth_km else None),
+            location=GeoPoint(
+                latitude=latitude,
+                longitude=longitude,
+                altitude_meters=depth_km * 1000 if depth_km else None,
+            ),
             location_name=place,
             country_code=self._extract_country(place),
             magnitude=mag,
@@ -177,7 +188,7 @@ class USGSClient:
             tags=self._extract_tags(properties, mag),
         )
 
-    def _compute_confidence(self, properties: Dict[str, Any]) -> float:
+    def _compute_confidence(self, properties: dict[str, Any]) -> float:
         score = 0.5
         if properties.get("status") == "reviewed":
             score += 0.3
@@ -187,7 +198,7 @@ class USGSClient:
             score += 0.1
         return min(score, 1.0)
 
-    def _build_description(self, properties: Dict[str, Any], depth_km: Optional[float]) -> str:
+    def _build_description(self, properties: dict[str, Any], depth_km: float | None) -> str:
         parts = []
         if properties.get("mag"):
             parts.append(f"Magnitude {properties['mag']:.1f} earthquake")
@@ -208,7 +219,7 @@ class USGSClient:
             return parts[-1].strip()[:10]
         return ""
 
-    def _extract_tags(self, properties: Dict[str, Any], mag: Optional[float]) -> List[str]:
+    def _extract_tags(self, properties: dict[str, Any], mag: float | None) -> list[str]:
         tags = ["earthquake", "seismic"]
         if mag:
             if mag >= 7.0:

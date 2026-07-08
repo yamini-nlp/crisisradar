@@ -1,8 +1,7 @@
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -16,7 +15,11 @@ _session_factory = None
 def get_engine():
     global _engine
     if _engine is None:
-        database_url = str(settings.DATABASE_URL).replace("postgresql://", "postgresql+asyncpg://").replace("postgresql+psycopg2://", "postgresql+asyncpg://")
+        database_url = (
+            str(settings.DATABASE_URL)
+            .replace("postgresql://", "postgresql+asyncpg://")
+            .replace("postgresql+psycopg2://", "postgresql+asyncpg://")
+        )
         _engine = create_async_engine(
             database_url,
             pool_size=settings.DATABASE_POOL_SIZE,

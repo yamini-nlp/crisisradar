@@ -2,24 +2,22 @@ import os
 import pickle
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
-import pandas as pd
 
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.domain.entities.crisis_event import (
     CrisisEvent,
     EventType,
-    GeoPoint,
     SeverityLevel,
     SeverityScore,
 )
 
 logger = get_logger(__name__)
 
-POPULATION_DENSITY_LOOKUP: Dict[str, float] = {
+POPULATION_DENSITY_LOOKUP: dict[str, float] = {
     "earthquake": 1.0,
     "wildfire": 0.3,
     "flood": 0.8,
@@ -35,7 +33,7 @@ POPULATION_DENSITY_LOOKUP: Dict[str, float] = {
     "unknown": 0.3,
 }
 
-HISTORICAL_RISK_BASELINE: Dict[str, float] = {
+HISTORICAL_RISK_BASELINE: dict[str, float] = {
     "earthquake": 6.5,
     "wildfire": 4.5,
     "flood": 5.0,
@@ -88,9 +86,8 @@ class SeverityScoringEngine:
         self._calibration_model = None
         self._model_version = "1.0.0"
         self._model_loaded = False
-        self._event_type_encoding: Dict[str, float] = {
-            evt.value: idx / len(EventType)
-            for idx, evt in enumerate(EventType)
+        self._event_type_encoding: dict[str, float] = {
+            evt.value: idx / len(EventType) for idx, evt in enumerate(EventType)
         }
         self._load_model()
 
@@ -117,7 +114,7 @@ class SeverityScoringEngine:
     def _extract_features(self, event: CrisisEvent) -> FeatureVector:
         magnitude = event.magnitude or 0.0
         magnitude_normalized = min(magnitude / 10.0, 1.0)
-        magnitude_squared = magnitude_normalized ** 2
+        magnitude_squared = magnitude_normalized**2
 
         event_type_str = event.event_type.value
         population_density_factor = POPULATION_DENSITY_LOOKUP.get(event_type_str, 0.3)
@@ -173,26 +170,29 @@ class SeverityScoringEngine:
         )
 
     def _features_to_array(self, features: FeatureVector) -> np.ndarray:
-        return np.array([
-            features.magnitude_normalized,
-            features.magnitude_squared,
-            features.population_density_factor,
-            features.historical_risk_score,
-            features.is_high_risk_region,
-            features.temporal_hour_sin,
-            features.temporal_hour_cos,
-            features.temporal_month_sin,
-            features.temporal_month_cos,
-            features.event_type_encoded,
-            features.recency_score,
-            features.confidence_weight,
-            features.has_casualty_data,
-            features.casualty_normalized,
-            features.displacement_normalized,
-            features.affected_area_log,
-            features.magnitude_x_population,
-            features.historical_x_region,
-        ], dtype=np.float32)
+        return np.array(
+            [
+                features.magnitude_normalized,
+                features.magnitude_squared,
+                features.population_density_factor,
+                features.historical_risk_score,
+                features.is_high_risk_region,
+                features.temporal_hour_sin,
+                features.temporal_hour_cos,
+                features.temporal_month_sin,
+                features.temporal_month_cos,
+                features.event_type_encoded,
+                features.recency_score,
+                features.confidence_weight,
+                features.has_casualty_data,
+                features.casualty_normalized,
+                features.displacement_normalized,
+                features.affected_area_log,
+                features.magnitude_x_population,
+                features.historical_x_region,
+            ],
+            dtype=np.float32,
+        )
 
     def _rule_based_score(self, features: FeatureVector, event: CrisisEvent) -> float:
         score = 0.0
@@ -207,7 +207,9 @@ class SeverityScoringEngine:
         score = score * features.confidence_weight
         return max(0.0, min(score, 10.0))
 
-    def _compute_confidence_interval(self, score: float, features: FeatureVector) -> Tuple[float, float]:
+    def _compute_confidence_interval(
+        self, score: float, features: FeatureVector
+    ) -> tuple[float, float]:
         base_uncertainty = 1.5
         if features.has_casualty_data > 0:
             base_uncertainty -= 0.5
@@ -229,7 +231,7 @@ class SeverityScoringEngine:
             return SeverityLevel.LOW
         return SeverityLevel.MINIMAL
 
-    def _compute_feature_contributions(self, features: FeatureVector) -> Dict[str, float]:
+    def _compute_feature_contributions(self, features: FeatureVector) -> dict[str, float]:
         return {
             "magnitude": round(features.magnitude_normalized * 3.5, 3),
             "population_density": round(features.population_density_factor * 2.0, 3),
@@ -241,7 +243,9 @@ class SeverityScoringEngine:
             "interaction_magnitude_population": round(features.magnitude_x_population * 1.0, 3),
         }
 
-    def _build_explanation(self, features: FeatureVector, score: float, event: CrisisEvent) -> Dict[str, Any]:
+    def _build_explanation(
+        self, features: FeatureVector, score: float, event: CrisisEvent
+    ) -> dict[str, Any]:
         contributions = self._compute_feature_contributions(features)
         top_factors = sorted(contributions.items(), key=lambda x: abs(x[1]), reverse=True)[:5]
         return {
@@ -294,7 +298,7 @@ class SeverityScoringEngine:
             explanation=explanation,
         )
 
-    async def batch_compute(self, events: List[CrisisEvent]) -> List[SeverityScore]:
+    async def batch_compute(self, events: list[CrisisEvent]) -> list[SeverityScore]:
         results = []
         for event in events:
             try:

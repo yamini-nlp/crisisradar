@@ -1,11 +1,11 @@
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
-from typing import Any, Dict, List, Optional
+from enum import StrEnum
+from typing import Any
 from uuid import UUID, uuid4
 
 
-class EventType(str, Enum):
+class EventType(StrEnum):
     EARTHQUAKE = "earthquake"
     WILDFIRE = "wildfire"
     FLOOD = "flood"
@@ -21,14 +21,14 @@ class EventType(str, Enum):
     UNKNOWN = "unknown"
 
 
-class EventStatus(str, Enum):
+class EventStatus(StrEnum):
     ACTIVE = "active"
     MONITORING = "monitoring"
     RESOLVED = "resolved"
     ARCHIVED = "archived"
 
 
-class SeverityLevel(str, Enum):
+class SeverityLevel(StrEnum):
     CRITICAL = "critical"
     HIGH = "high"
     MEDIUM = "medium"
@@ -36,7 +36,7 @@ class SeverityLevel(str, Enum):
     MINIMAL = "minimal"
 
 
-class IngestionSource(str, Enum):
+class IngestionSource(StrEnum):
     USGS = "usgs"
     NASA_EONET = "nasa_eonet"
     RELIEFWEB = "reliefweb"
@@ -48,7 +48,7 @@ class IngestionSource(str, Enum):
 class GeoPoint:
     latitude: float
     longitude: float
-    altitude_meters: Optional[float] = None
+    altitude_meters: float | None = None
 
 
 @dataclass
@@ -67,10 +67,10 @@ class SeverityScore:
     confidence_lower: float = 0.0
     confidence_upper: float = 0.0
     severity_level: SeverityLevel = SeverityLevel.LOW
-    feature_contributions: Dict[str, float] = field(default_factory=dict)
+    feature_contributions: dict[str, float] = field(default_factory=dict)
     model_version: str = "1.0.0"
     computed_at: datetime = field(default_factory=datetime.utcnow)
-    explanation: Dict[str, Any] = field(default_factory=dict)
+    explanation: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -79,12 +79,12 @@ class EscalationPrediction:
     event_id: UUID = field(default_factory=uuid4)
     probability_7d: float = 0.0
     confidence: float = 0.0
-    top_factors: List[Dict[str, Any]] = field(default_factory=list)
-    shap_values: Dict[str, float] = field(default_factory=dict)
+    top_factors: list[dict[str, Any]] = field(default_factory=list)
+    shap_values: dict[str, float] = field(default_factory=dict)
     model_version: str = "1.0.0"
     predicted_at: datetime = field(default_factory=datetime.utcnow)
     reasoning: str = ""
-    limitations: List[str] = field(default_factory=list)
+    limitations: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -94,7 +94,7 @@ class AnomalyDetection:
     anomaly_score: float = 0.0
     is_anomaly: bool = False
     anomaly_type: str = ""
-    contributing_features: Dict[str, float] = field(default_factory=dict)
+    contributing_features: dict[str, float] = field(default_factory=dict)
     detected_at: datetime = field(default_factory=datetime.utcnow)
     description: str = ""
 
@@ -104,12 +104,12 @@ class CrisisCluster:
     id: UUID = field(default_factory=uuid4)
     cluster_label: int = 0
     centroid: GeoPoint = field(default_factory=lambda: GeoPoint(0.0, 0.0))
-    event_ids: List[UUID] = field(default_factory=list)
+    event_ids: list[UUID] = field(default_factory=list)
     event_count: int = 0
     radius_km: float = 0.0
     dominant_event_type: EventType = EventType.UNKNOWN
     average_severity: float = 0.0
-    bounding_box: Optional[BoundingBox] = None
+    bounding_box: BoundingBox | None = None
     created_at: datetime = field(default_factory=datetime.utcnow)
     updated_at: datetime = field(default_factory=datetime.utcnow)
 
@@ -119,12 +119,12 @@ class NLPSummary:
     id: UUID = field(default_factory=uuid4)
     event_id: UUID = field(default_factory=uuid4)
     summary_text: str = ""
-    entities: List[Dict[str, Any]] = field(default_factory=list)
-    keywords: List[str] = field(default_factory=list)
+    entities: list[dict[str, Any]] = field(default_factory=list)
+    keywords: list[str] = field(default_factory=list)
     sentiment_score: float = 0.0
     sentiment_label: str = "neutral"
     detected_language: str = "en"
-    embedding_vector: List[float] = field(default_factory=list)
+    embedding_vector: list[float] = field(default_factory=list)
     processed_at: datetime = field(default_factory=datetime.utcnow)
 
 
@@ -142,7 +142,7 @@ class DataQualityMetric:
     duplicate_rate: float = 0.0
     schema_drift_detected: bool = False
     measured_at: datetime = field(default_factory=datetime.utcnow)
-    details: Dict[str, Any] = field(default_factory=dict)
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -154,28 +154,28 @@ class CrisisEvent:
     status: EventStatus = EventStatus.ACTIVE
     title: str = ""
     description: str = ""
-    location: Optional[GeoPoint] = None
+    location: GeoPoint | None = None
     location_name: str = ""
     country_code: str = ""
     region: str = ""
-    magnitude: Optional[float] = None
+    magnitude: float | None = None
     magnitude_unit: str = ""
-    affected_area_km2: Optional[float] = None
-    affected_population: Optional[int] = None
-    casualty_count: Optional[int] = None
-    displacement_count: Optional[int] = None
+    affected_area_km2: float | None = None
+    affected_population: int | None = None
+    casualty_count: int | None = None
+    displacement_count: int | None = None
     confidence_score: float = 1.0
-    raw_data: Dict[str, Any] = field(default_factory=dict)
+    raw_data: dict[str, Any] = field(default_factory=dict)
     source_url: str = ""
     occurred_at: datetime = field(default_factory=datetime.utcnow)
     ingested_at: datetime = field(default_factory=datetime.utcnow)
     updated_at: datetime = field(default_factory=datetime.utcnow)
-    severity_score: Optional[SeverityScore] = None
-    escalation_prediction: Optional[EscalationPrediction] = None
-    anomaly_detection: Optional[AnomalyDetection] = None
-    nlp_summary: Optional[NLPSummary] = None
-    tags: List[str] = field(default_factory=list)
-    cluster_id: Optional[UUID] = None
+    severity_score: SeverityScore | None = None
+    escalation_prediction: EscalationPrediction | None = None
+    anomaly_detection: AnomalyDetection | None = None
+    nlp_summary: NLPSummary | None = None
+    tags: list[str] = field(default_factory=list)
+    cluster_id: UUID | None = None
 
 
 @dataclass
@@ -184,11 +184,11 @@ class AlertRule:
     name: str = ""
     description: str = ""
     rule_type: str = "threshold"
-    conditions: Dict[str, Any] = field(default_factory=dict)
-    notification_channels: List[str] = field(default_factory=list)
-    webhook_url: Optional[str] = None
-    email_recipients: List[str] = field(default_factory=list)
-    slack_channel: Optional[str] = None
+    conditions: dict[str, Any] = field(default_factory=dict)
+    notification_channels: list[str] = field(default_factory=list)
+    webhook_url: str | None = None
+    email_recipients: list[str] = field(default_factory=list)
+    slack_channel: str | None = None
     is_active: bool = True
     cooldown_minutes: int = 60
     created_by: str = ""
@@ -200,19 +200,19 @@ class AlertRule:
 class Alert:
     id: UUID = field(default_factory=uuid4)
     rule_id: UUID = field(default_factory=uuid4)
-    event_id: Optional[UUID] = None
-    cluster_id: Optional[UUID] = None
+    event_id: UUID | None = None
+    cluster_id: UUID | None = None
     title: str = ""
     message: str = ""
     severity: SeverityLevel = SeverityLevel.LOW
     triggered_at: datetime = field(default_factory=datetime.utcnow)
-    delivered_at: Optional[datetime] = None
+    delivered_at: datetime | None = None
     delivery_status: str = "pending"
     delivery_attempts: int = 0
-    reasoning: Dict[str, Any] = field(default_factory=dict)
+    reasoning: dict[str, Any] = field(default_factory=dict)
     acknowledged: bool = False
-    acknowledged_by: Optional[str] = None
-    acknowledged_at: Optional[datetime] = None
+    acknowledged_by: str | None = None
+    acknowledged_at: datetime | None = None
 
 
 @dataclass
@@ -221,15 +221,15 @@ class ModelVersion:
     model_name: str = ""
     version: str = ""
     model_type: str = ""
-    metrics: Dict[str, float] = field(default_factory=dict)
-    feature_importance: Dict[str, float] = field(default_factory=dict)
+    metrics: dict[str, float] = field(default_factory=dict)
+    feature_importance: dict[str, float] = field(default_factory=dict)
     training_samples: int = 0
     training_duration_seconds: float = 0.0
     is_active: bool = False
     artifact_path: str = ""
     created_at: datetime = field(default_factory=datetime.utcnow)
-    deployed_at: Optional[datetime] = None
-    parameters: Dict[str, Any] = field(default_factory=dict)
+    deployed_at: datetime | None = None
+    parameters: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -237,11 +237,11 @@ class SourceHealth:
     id: UUID = field(default_factory=uuid4)
     source: IngestionSource = IngestionSource.USGS
     is_healthy: bool = True
-    last_successful_fetch: Optional[datetime] = None
-    last_failed_fetch: Optional[datetime] = None
+    last_successful_fetch: datetime | None = None
+    last_failed_fetch: datetime | None = None
     consecutive_failures: int = 0
     average_response_ms: float = 0.0
     events_ingested_24h: int = 0
     circuit_breaker_open: bool = False
     checked_at: datetime = field(default_factory=datetime.utcnow)
-    error_message: Optional[str] = None
+    error_message: str | None = None

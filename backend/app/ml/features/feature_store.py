@@ -1,7 +1,7 @@
 import json
 import os
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 from uuid import uuid4
 
 from app.core.config import settings
@@ -11,8 +11,14 @@ logger = get_logger(__name__)
 
 
 class FeatureRecord:
-    def __init__(self, entity_id: str, feature_group: str, features: Dict[str, Any],
-                 version: str = "1.0", computed_at: datetime = None):
+    def __init__(
+        self,
+        entity_id: str,
+        feature_group: str,
+        features: dict[str, Any],
+        version: str = "1.0",
+        computed_at: datetime | None = None,
+    ):
         self.id = str(uuid4())
         self.entity_id = entity_id
         self.feature_group = feature_group
@@ -20,7 +26,7 @@ class FeatureRecord:
         self.version = version
         self.computed_at = computed_at or datetime.utcnow()
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
             "entity_id": self.entity_id,
@@ -31,20 +37,22 @@ class FeatureRecord:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "FeatureRecord":
+    def from_dict(cls, data: dict[str, Any]) -> "FeatureRecord":
         record = cls(
             entity_id=data["entity_id"],
             feature_group=data["feature_group"],
             features=data["features"],
             version=data.get("version", "1.0"),
-            computed_at=datetime.fromisoformat(data["computed_at"]) if data.get("computed_at") else None,
+            computed_at=datetime.fromisoformat(data["computed_at"])
+            if data.get("computed_at")
+            else None,
         )
         record.id = data.get("id", str(uuid4()))
         return record
 
 
 class FileSystemFeatureStore:
-    def __init__(self, base_path: str = None):
+    def __init__(self, base_path: str | None = None):
         self._base_path = base_path or settings.FEATURE_STORE_PATH
         os.makedirs(self._base_path, exist_ok=True)
 
@@ -67,7 +75,7 @@ class FileSystemFeatureStore:
             logger.error("feature_store_write_failed", entity_id=record.entity_id, error=str(exc))
             return False
 
-    def read(self, feature_group: str, entity_id: str) -> Optional[FeatureRecord]:
+    def read(self, feature_group: str, entity_id: str) -> FeatureRecord | None:
         try:
             path = self._entity_file(feature_group, entity_id)
             if not os.path.exists(path):
@@ -79,14 +87,10 @@ class FileSystemFeatureStore:
             logger.error("feature_store_read_failed", entity_id=entity_id, error=str(exc))
             return None
 
-    def list_entities(self, feature_group: str) -> List[str]:
+    def list_entities(self, feature_group: str) -> list[str]:
         try:
             group_dir = self._group_path(feature_group)
-            return [
-                f.replace(".json", "")
-                for f in os.listdir(group_dir)
-                if f.endswith(".json")
-            ]
+            return [f.replace(".json", "") for f in os.listdir(group_dir) if f.endswith(".json")]
         except Exception:
             return []
 
@@ -100,14 +104,14 @@ class FileSystemFeatureStore:
             logger.warning("feature_store_delete_failed", entity_id=entity_id, error=str(exc))
             return False
 
-    def bulk_write(self, records: List[FeatureRecord]) -> int:
+    def bulk_write(self, records: list[FeatureRecord]) -> int:
         written = 0
         for record in records:
             if self.write(record):
                 written += 1
         return written
 
-    def read_all(self, feature_group: str, limit: int = 10000) -> List[FeatureRecord]:
+    def read_all(self, feature_group: str, limit: int = 10000) -> list[FeatureRecord]:
         entity_ids = self.list_entities(feature_group)[:limit]
         records = []
         for eid in entity_ids:
@@ -116,7 +120,7 @@ class FileSystemFeatureStore:
                 records.append(r)
         return records
 
-    def get_stats(self, feature_group: str) -> Dict[str, Any]:
+    def get_stats(self, feature_group: str) -> dict[str, Any]:
         entities = self.list_entities(feature_group)
         records = self.read_all(feature_group, limit=100)
         oldest = None

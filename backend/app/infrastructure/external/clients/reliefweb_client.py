@@ -1,5 +1,6 @@
+import contextlib
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import httpx
 
@@ -15,7 +16,7 @@ from app.domain.entities.crisis_event import (
 
 logger = get_logger(__name__)
 
-RELIEFWEB_TYPE_MAP: Dict[str, EventType] = {
+RELIEFWEB_TYPE_MAP: dict[str, EventType] = {
     "Earthquake": EventType.EARTHQUAKE,
     "Flood": EventType.FLOOD,
     "Tropical Cyclone": EventType.HURRICANE,
@@ -33,7 +34,7 @@ RELIEFWEB_TYPE_MAP: Dict[str, EventType] = {
 class ReliefWebClient:
     def __init__(self):
         self._base_url = settings.RELIEFWEB_API_URL
-        self._http_client: Optional[httpx.AsyncClient] = None
+        self._http_client: httpx.AsyncClient | None = None
 
     async def __aenter__(self):
         self._http_client = httpx.AsyncClient(
@@ -51,8 +52,8 @@ class ReliefWebClient:
         self,
         limit: int = 100,
         offset: int = 0,
-        start_date: Optional[datetime] = None,
-    ) -> List[CrisisEvent]:
+        start_date: datetime | None = None,
+    ) -> list[CrisisEvent]:
         if start_date is None:
             start_date = datetime.utcnow() - timedelta(hours=24)
 
@@ -62,8 +63,16 @@ class ReliefWebClient:
             "offset": offset,
             "fields": {
                 "include": [
-                    "id", "name", "status", "date", "type", "country",
-                    "glide", "url", "description", "primary_type",
+                    "id",
+                    "name",
+                    "status",
+                    "date",
+                    "type",
+                    "country",
+                    "glide",
+                    "url",
+                    "description",
+                    "primary_type",
                 ],
             },
             "filter": {
@@ -81,9 +90,7 @@ class ReliefWebClient:
         }
 
         try:
-            response = await self._http_client.post(
-                f"{self._base_url}/disasters", json=payload
-            )
+            response = await self._http_client.post(f"{self._base_url}/disasters", json=payload)
             response.raise_for_status()
             data = response.json()
             events = self._parse_disasters(data)
@@ -96,7 +103,7 @@ class ReliefWebClient:
             logger.error("reliefweb_error", error=str(exc))
             raise
 
-    def _parse_disasters(self, data: Dict[str, Any]) -> List[CrisisEvent]:
+    def _parse_disasters(self, data: dict[str, Any]) -> list[CrisisEvent]:
         events = []
         for item in data.get("data", []):
             try:
@@ -107,12 +114,16 @@ class ReliefWebClient:
                 logger.warning("reliefweb_parse_error", error=str(exc), item_id=item.get("id"))
         return events
 
-    def _parse_disaster(self, item: Dict[str, Any]) -> Optional[CrisisEvent]:
+    def _parse_disaster(self, item: dict[str, Any]) -> CrisisEvent | None:
         fields = item.get("fields", {})
         disaster_id = str(item.get("id", ""))
         name = fields.get("name", "")
 
-        status_map = {"alert": EventStatus.ACTIVE, "ongoing": EventStatus.ACTIVE, "past": EventStatus.RESOLVED}
+        status_map = {
+            "alert": EventStatus.ACTIVE,
+            "ongoing": EventStatus.ACTIVE,
+            "past": EventStatus.RESOLVED,
+        }
         rw_status = fields.get("status", "ongoing")
         status = status_map.get(rw_status, EventStatus.MONITORING)
 
@@ -125,10 +136,10 @@ class ReliefWebClient:
         if isinstance(date_info, dict):
             date_str = date_info.get("event") or date_info.get("created", "")
             if date_str:
-                try:
-                    occurred_at = datetime.fromisoformat(date_str.replace("Z", "+00:00")).replace(tzinfo=None)
-                except ValueError:
-                    pass
+                with contextlib.suppress(ValueError):
+                    occurred_at = datetime.fromisoformat(date_str.replace("Z", "+00:00")).replace(
+                        tzinfo=None
+                    )
 
         countries = fields.get("country", [])
         country_code = ""
@@ -170,16 +181,21 @@ class ReliefWebClient:
             source_url=fields.get("url", ""),
             raw_data=fields,
             occurred_at=occurred_at,
-            tags=[type_name.lower().replace(" ", "_"), event_type.value, "reliefweb", glide or "no-glide"],
+            tags=[
+                type_name.lower().replace(" ", "_"),
+                event_type.value,
+                "reliefweb",
+                glide or "no-glide",
+            ],
         )
 
     def _truncate(self, text: str, max_len: int) -> str:
         if len(text) <= max_len:
             return text
-        return text[:max_len - 3] + "..."
+        return text[: max_len - 3] + "..."
 
-    def _country_to_centroid(self, iso3: str) -> Optional[GeoPoint]:
-        centroids: Dict[str, tuple] = {
+    def _country_to_centroid(self, iso3: str) -> GeoPoint | None:
+        centroids: dict[str, tuple] = {
             "USA": (37.09, -95.71),
             "GBR": (55.38, -3.44),
             "DEU": (51.17, 10.45),

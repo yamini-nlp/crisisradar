@@ -30,6 +30,10 @@ ignore = [
     "RUF012", # mutable class attributes
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"app/ml/pipelines/training_pipeline.py" = ["N803", "N806"]
+"app/ml/models/escalation_engine.py" = ["N806"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["app"]
 combine-as-imports = true

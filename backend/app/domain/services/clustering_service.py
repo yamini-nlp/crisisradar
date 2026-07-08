@@ -1,5 +1,4 @@
-from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 from uuid import uuid4
 
 import numpy as np
@@ -32,7 +31,7 @@ class GeospatialClusteringService:
         self._min_cluster_size = 3
         self._max_cluster_radius_km = 500.0
 
-    def _coordinates_to_array(self, events: List[CrisisEvent]) -> np.ndarray:
+    def _coordinates_to_array(self, events: list[CrisisEvent]) -> np.ndarray:
         coords = []
         for event in events:
             if event.location:
@@ -41,7 +40,7 @@ class GeospatialClusteringService:
                 coords.append([0.0, 0.0])
         return np.array(coords)
 
-    def _compute_centroid(self, lats: List[float], lons: List[float]) -> GeoPoint:
+    def _compute_centroid(self, lats: list[float], lons: list[float]) -> GeoPoint:
         lat_rad = np.radians(lats)
         lon_rad = np.radians(lons)
         x = np.mean(np.cos(lat_rad) * np.cos(lon_rad))
@@ -51,18 +50,20 @@ class GeospatialClusteringService:
         lat_c = np.degrees(np.arctan2(z, np.sqrt(x**2 + y**2)))
         return GeoPoint(latitude=float(lat_c), longitude=float(lon_c))
 
-    def _compute_radius(self, centroid: GeoPoint, events: List[CrisisEvent]) -> float:
+    def _compute_radius(self, centroid: GeoPoint, events: list[CrisisEvent]) -> float:
         max_dist = 0.0
         for event in events:
             if event.location:
                 dist = haversine_km(
-                    centroid.latitude, centroid.longitude,
-                    event.location.latitude, event.location.longitude
+                    centroid.latitude,
+                    centroid.longitude,
+                    event.location.latitude,
+                    event.location.longitude,
                 )
                 max_dist = max(max_dist, dist)
         return max_dist
 
-    def _compute_bounding_box(self, events: List[CrisisEvent]) -> Optional[BoundingBox]:
+    def _compute_bounding_box(self, events: list[CrisisEvent]) -> BoundingBox | None:
         lats = [e.location.latitude for e in events if e.location]
         lons = [e.location.longitude for e in events if e.location]
         if not lats:
@@ -74,19 +75,19 @@ class GeospatialClusteringService:
             max_longitude=float(max(lons)),
         )
 
-    def _dominant_event_type(self, events: List[CrisisEvent]) -> EventType:
-        type_counts: Dict[EventType, int] = {}
+    def _dominant_event_type(self, events: list[CrisisEvent]) -> EventType:
+        type_counts: dict[EventType, int] = {}
         for event in events:
             type_counts[event.event_type] = type_counts.get(event.event_type, 0) + 1
         if not type_counts:
             return EventType.UNKNOWN
         return max(type_counts.items(), key=lambda x: x[1])[0]
 
-    def _average_severity(self, events: List[CrisisEvent]) -> float:
+    def _average_severity(self, events: list[CrisisEvent]) -> float:
         scores = [e.severity_score.score for e in events if e.severity_score]
         return float(np.mean(scores)) if scores else 0.0
 
-    def cluster_events(self, events: List[CrisisEvent]) -> List[CrisisCluster]:
+    def cluster_events(self, events: list[CrisisEvent]) -> list[CrisisCluster]:
         if len(events) < self._min_cluster_size:
             return []
 
@@ -100,9 +101,10 @@ class GeospatialClusteringService:
             logger.warning("hdbscan_failed_falling_back", error=str(exc))
             return self._dbscan_cluster(events_with_location)
 
-    def _hdbscan_cluster(self, events: List[CrisisEvent]) -> List[CrisisCluster]:
+    def _hdbscan_cluster(self, events: list[CrisisEvent]) -> list[CrisisCluster]:
         try:
             import hdbscan
+
             coords = np.radians(self._coordinates_to_array(events))
             clusterer = hdbscan.HDBSCAN(
                 min_cluster_size=self._min_cluster_size,
@@ -116,8 +118,9 @@ class GeospatialClusteringService:
 
         return self._build_clusters_from_labels(events, labels)
 
-    def _dbscan_cluster(self, events: List[CrisisEvent]) -> List[CrisisCluster]:
+    def _dbscan_cluster(self, events: list[CrisisEvent]) -> list[CrisisCluster]:
         from sklearn.cluster import DBSCAN
+
         coords = np.radians(self._coordinates_to_array(events))
         eps_rad = 5.0 / EARTH_RADIUS_KM
         clusterer = DBSCAN(
@@ -129,9 +132,11 @@ class GeospatialClusteringService:
         labels = clusterer.fit_predict(coords)
         return self._build_clusters_from_labels(events, labels)
 
-    def _build_clusters_from_labels(self, events: List[CrisisEvent], labels: np.ndarray) -> List[CrisisCluster]:
-        cluster_map: Dict[int, List[CrisisEvent]] = {}
-        for label, event in zip(labels, events):
+    def _build_clusters_from_labels(
+        self, events: list[CrisisEvent], labels: np.ndarray
+    ) -> list[CrisisCluster]:
+        cluster_map: dict[int, list[CrisisEvent]] = {}
+        for label, event in zip(labels, events, strict=False):
             if label == -1:
                 continue
             cluster_map.setdefault(int(label), []).append(event)
@@ -166,12 +171,12 @@ class GeospatialClusteringService:
         return clusters
 
     def find_hotspots(
-        self, events: List[CrisisEvent], grid_resolution_deg: float = 5.0
-    ) -> List[Dict[str, Any]]:
+        self, events: list[CrisisEvent], grid_resolution_deg: float = 5.0
+    ) -> list[dict[str, Any]]:
         if not events:
             return []
 
-        hotspot_grid: Dict[Tuple[int, int], List[CrisisEvent]] = {}
+        hotspot_grid: dict[tuple[int, int], list[CrisisEvent]] = {}
         for event in events:
             if not event.location:
                 continue
@@ -187,14 +192,16 @@ class GeospatialClusteringService:
             avg_severity = self._average_severity(cell_events)
             center_lat = (lat_cell + 0.5) * grid_resolution_deg
             center_lon = (lon_cell + 0.5) * grid_resolution_deg
-            hotspots.append({
-                "center": {"latitude": center_lat, "longitude": center_lon},
-                "event_count": len(cell_events),
-                "average_severity": round(avg_severity, 3),
-                "dominant_type": self._dominant_event_type(cell_events).value,
-                "event_ids": [str(e.id) for e in cell_events],
-                "intensity_score": round(len(cell_events) * avg_severity / 10.0, 3),
-            })
+            hotspots.append(
+                {
+                    "center": {"latitude": center_lat, "longitude": center_lon},
+                    "event_count": len(cell_events),
+                    "average_severity": round(avg_severity, 3),
+                    "dominant_type": self._dominant_event_type(cell_events).value,
+                    "event_ids": [str(e.id) for e in cell_events],
+                    "intensity_score": round(len(cell_events) * avg_severity / 10.0, 3),
+                }
+            )
 
         return sorted(hotspots, key=lambda h: h["intensity_score"], reverse=True)
 
@@ -202,15 +209,17 @@ class GeospatialClusteringService:
         self,
         center: GeoPoint,
         radius_km: float,
-        events: List[CrisisEvent],
-    ) -> List[Tuple[CrisisEvent, float]]:
+        events: list[CrisisEvent],
+    ) -> list[tuple[CrisisEvent, float]]:
         results = []
         for event in events:
             if not event.location:
                 continue
             dist = haversine_km(
-                center.latitude, center.longitude,
-                event.location.latitude, event.location.longitude,
+                center.latitude,
+                center.longitude,
+                event.location.latitude,
+                event.location.longitude,
             )
             if dist <= radius_km:
                 results.append((event, round(dist, 2)))

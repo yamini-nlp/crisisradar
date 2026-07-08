@@ -1,7 +1,7 @@
 import os
 import pickle
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 
@@ -11,12 +11,11 @@ from app.domain.entities.crisis_event import (
     CrisisEvent,
     EscalationPrediction,
     EventType,
-    SeverityLevel,
 )
 
 logger = get_logger(__name__)
 
-ESCALATION_TYPE_WEIGHTS: Dict[str, float] = {
+ESCALATION_TYPE_WEIGHTS: dict[str, float] = {
     "earthquake": 0.6,
     "wildfire": 0.8,
     "flood": 0.7,
@@ -76,6 +75,7 @@ class EscalationForecastingEngine:
             return
         try:
             import shap
+
             self._shap_explainer = shap.TreeExplainer(self._model)
             logger.info("shap_explainer_initialized")
         except ImportError:
@@ -110,26 +110,35 @@ class EscalationForecastingEngine:
         HIGH_POP_COUNTRIES = {"BD", "IN", "PK", "NG", "ET", "CD", "PH", "ID", "YE", "AF"}
         is_high_pop = 1.0 if event.country_code.upper() in HIGH_POP_COUNTRIES else 0.0
 
-        SOURCE_RELIABILITY = {"usgs": 0.95, "nasa_eonet": 0.9, "reliefweb": 0.85, "twitter": 0.5, "manual": 0.7}
+        SOURCE_RELIABILITY = {
+            "usgs": 0.95,
+            "nasa_eonet": 0.9,
+            "reliefweb": 0.85,
+            "twitter": 0.5,
+            "manual": 0.7,
+        }
         source_rel = SOURCE_RELIABILITY.get(event.source.value, 0.7)
 
-        return np.array([
-            severity,
-            magnitude_normalized,
-            event_type_weight,
-            is_slow_onset,
-            confidence,
-            has_casualties,
-            casualty_log,
-            displacement_log,
-            area_log,
-            age_hours_normalized,
-            hour_sin,
-            hour_cos,
-            month_normalized,
-            is_high_pop,
-            source_rel,
-        ], dtype=np.float32)
+        return np.array(
+            [
+                severity,
+                magnitude_normalized,
+                event_type_weight,
+                is_slow_onset,
+                confidence,
+                has_casualties,
+                casualty_log,
+                displacement_log,
+                area_log,
+                age_hours_normalized,
+                hour_sin,
+                hour_cos,
+                month_normalized,
+                is_high_pop,
+                source_rel,
+            ],
+            dtype=np.float32,
+        )
 
     def _rule_based_probability(self, features: np.ndarray, event: CrisisEvent) -> float:
         severity = features[0]
@@ -147,7 +156,7 @@ class EscalationForecastingEngine:
 
         return max(0.0, min(prob, 0.99))
 
-    def _compute_shap_values(self, features: np.ndarray) -> Dict[str, float]:
+    def _compute_shap_values(self, features: np.ndarray) -> dict[str, float]:
         if self._shap_explainer is None:
             feature_names = self._feature_names
             shap_approx = {}
@@ -161,13 +170,15 @@ class EscalationForecastingEngine:
                 shap_vals = shap_vals[1]
             return {
                 name: float(val)
-                for name, val in zip(self._feature_names, shap_vals[0])
+                for name, val in zip(self._feature_names, shap_vals[0], strict=False)
             }
         except Exception as exc:
             logger.warning("shap_computation_failed", error=str(exc))
             return {}
 
-    def _build_top_factors(self, shap_values: Dict[str, float], features: np.ndarray) -> List[Dict[str, Any]]:
+    def _build_top_factors(
+        self, shap_values: dict[str, float], features: np.ndarray
+    ) -> list[dict[str, Any]]:
         sorted_factors = sorted(shap_values.items(), key=lambda x: abs(x[1]), reverse=True)
         top = []
         feature_labels = {
@@ -183,16 +194,20 @@ class EscalationForecastingEngine:
         for factor_name, shap_val in sorted_factors[:7]:
             direction = "increases" if shap_val > 0 else "decreases"
             label = feature_labels.get(factor_name, factor_name.replace("_", " ").title())
-            top.append({
-                "factor": label,
-                "technical_name": factor_name,
-                "shap_value": round(shap_val, 4),
-                "direction": direction,
-                "magnitude": abs(round(shap_val, 4)),
-            })
+            top.append(
+                {
+                    "factor": label,
+                    "technical_name": factor_name,
+                    "shap_value": round(shap_val, 4),
+                    "direction": direction,
+                    "magnitude": abs(round(shap_val, 4)),
+                }
+            )
         return top
 
-    def _build_reasoning(self, probability: float, event: CrisisEvent, top_factors: List[Dict[str, Any]]) -> str:
+    def _build_reasoning(
+        self, probability: float, event: CrisisEvent, top_factors: list[dict[str, Any]]
+    ) -> str:
         level = "high" if probability > 0.7 else "moderate" if probability > 0.4 else "low"
         primary_factors = [f["factor"] for f in top_factors[:3]]
         factors_str = ", ".join(primary_factors) if primary_factors else "general risk indicators"
@@ -244,12 +259,14 @@ class EscalationForecastingEngine:
             ],
         )
 
-    async def batch_predict(self, events: List[CrisisEvent]) -> List[EscalationPrediction]:
+    async def batch_predict(self, events: list[CrisisEvent]) -> list[EscalationPrediction]:
         results = []
         for event in events:
             try:
                 prediction = await self.predict(event)
                 results.append(prediction)
             except Exception as exc:
-                logger.error("escalation_batch_predict_error", event_id=str(event.id), error=str(exc))
+                logger.error(
+                    "escalation_batch_predict_error", event_id=str(event.id), error=str(exc)
+                )
         return results

@@ -1,12 +1,14 @@
 import json
-from typing import Any, Optional
+from typing import Any
+
 import redis.asyncio as aioredis
+
 from app.core.config import settings
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-_redis_client: Optional[aioredis.Redis] = None
+_redis_client: aioredis.Redis | None = None
 
 
 def get_redis_client() -> aioredis.Redis:
@@ -22,7 +24,7 @@ def get_redis_client() -> aioredis.Redis:
 
 
 class CacheService:
-    def __init__(self, prefix: str = "cr", default_ttl: int = None):
+    def __init__(self, prefix: str = "cr", default_ttl: int | None = None):
         self._prefix = prefix
         self._default_ttl = default_ttl or settings.REDIS_CACHE_TTL
         self._client = get_redis_client()
@@ -30,7 +32,7 @@ class CacheService:
     def _make_key(self, key: str) -> str:
         return f"{self._prefix}:{key}"
 
-    async def get(self, key: str) -> Optional[Any]:
+    async def get(self, key: str) -> Any | None:
         try:
             raw = await self._client.get(self._make_key(key))
             if raw is None:
@@ -40,7 +42,7 @@ class CacheService:
             logger.warning("cache_get_failed", key=key, error=str(exc))
             return None
 
-    async def set(self, key: str, value: Any, ttl: int = None) -> bool:
+    async def set(self, key: str, value: Any, ttl: int | None = None) -> bool:
         try:
             serialized = json.dumps(value, default=str)
             await self._client.setex(
@@ -77,7 +79,7 @@ class CacheService:
             logger.warning("cache_invalidate_failed", pattern=pattern, error=str(exc))
             return 0
 
-    async def get_or_set(self, key: str, factory, ttl: int = None) -> Any:
+    async def get_or_set(self, key: str, factory, ttl: int | None = None) -> Any:
         cached = await self.get(key)
         if cached is not None:
             return cached
@@ -92,7 +94,9 @@ class CacheService:
         except Exception:
             return 0
 
-    async def set_with_lock(self, key: str, value: Any, ttl: int = None, lock_ttl: int = 5) -> bool:
+    async def set_with_lock(
+        self, key: str, value: Any, ttl: int | None = None, lock_ttl: int = 5
+    ) -> bool:
         lock_key = f"lock:{self._make_key(key)}"
         try:
             acquired = await self._client.set(lock_key, "1", nx=True, ex=lock_ttl)

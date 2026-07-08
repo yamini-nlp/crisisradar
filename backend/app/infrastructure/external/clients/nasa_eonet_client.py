@@ -1,5 +1,6 @@
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+import contextlib
+from datetime import datetime
+from typing import Any
 
 import httpx
 
@@ -15,7 +16,7 @@ from app.domain.entities.crisis_event import (
 
 logger = get_logger(__name__)
 
-EONET_CATEGORY_MAP: Dict[str, EventType] = {
+EONET_CATEGORY_MAP: dict[str, EventType] = {
     "drought": EventType.DROUGHT,
     "dustHaze": EventType.UNKNOWN,
     "earthquakes": EventType.EARTHQUAKE,
@@ -35,7 +36,7 @@ EONET_CATEGORY_MAP: Dict[str, EventType] = {
 class NASAEONETClient:
     def __init__(self):
         self._base_url = settings.NASA_EONET_API_URL
-        self._http_client: Optional[httpx.AsyncClient] = None
+        self._http_client: httpx.AsyncClient | None = None
 
     async def __aenter__(self):
         self._http_client = httpx.AsyncClient(timeout=30.0, follow_redirects=True)
@@ -50,7 +51,7 @@ class NASAEONETClient:
         days: int = 1,
         status: str = "open",
         limit: int = 500,
-    ) -> List[CrisisEvent]:
+    ) -> list[CrisisEvent]:
         params = {
             "days": days,
             "status": status,
@@ -70,7 +71,7 @@ class NASAEONETClient:
             logger.error("eonet_error", error=str(exc))
             raise
 
-    def _parse_events(self, data: Dict[str, Any]) -> List[CrisisEvent]:
+    def _parse_events(self, data: dict[str, Any]) -> list[CrisisEvent]:
         events = []
         for item in data.get("events", []):
             try:
@@ -81,7 +82,7 @@ class NASAEONETClient:
                 logger.warning("eonet_parse_error", error=str(exc), event_id=item.get("id"))
         return events
 
-    def _parse_event(self, item: Dict[str, Any]) -> Optional[CrisisEvent]:
+    def _parse_event(self, item: dict[str, Any]) -> CrisisEvent | None:
         event_id = item.get("id", "")
         title = item.get("title", "")
         categories = item.get("categories", [])
@@ -109,10 +110,10 @@ class NASAEONETClient:
         date_str = latest_geometry.get("date", "")
         occurred_at = datetime.utcnow()
         if date_str:
-            try:
-                occurred_at = datetime.fromisoformat(date_str.replace("Z", "+00:00")).replace(tzinfo=None)
-            except ValueError:
-                pass
+            with contextlib.suppress(ValueError):
+                occurred_at = datetime.fromisoformat(date_str.replace("Z", "+00:00")).replace(
+                    tzinfo=None
+                )
 
         eonet_status = item.get("closed")
         status = EventStatus.RESOLVED if eonet_status else EventStatus.ACTIVE
@@ -141,14 +142,14 @@ class NASAEONETClient:
             tags=[category_id, event_type.value, "nasa", "eonet"],
         )
 
-    def _build_description(self, item: Dict[str, Any], event_type: EventType) -> str:
+    def _build_description(self, item: dict[str, Any], event_type: EventType) -> str:
         title = item.get("title", "")
         categories = item.get("categories", [])
         cat_names = [c.get("title", "") for c in categories]
         cat_str = ", ".join(cat_names) if cat_names else event_type.value
         return f"{title}. Categorized as {cat_str} by NASA EONET."
 
-    def _extract_location_name(self, item: Dict[str, Any]) -> str:
+    def _extract_location_name(self, item: dict[str, Any]) -> str:
         title = item.get("title", "")
         geometries = item.get("geometry", [])
         if geometries:

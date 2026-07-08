@@ -1,7 +1,5 @@
 import asyncio
 import json
-from datetime import datetime
-from typing import Any, Dict, List, Optional
 
 import httpx
 
@@ -30,7 +28,7 @@ SEVERITY_COLOR = {
 
 class AlertDeliveryService:
     def __init__(self):
-        self._http_client: Optional[httpx.AsyncClient] = None
+        self._http_client: httpx.AsyncClient | None = None
 
     async def __aenter__(self):
         self._http_client = httpx.AsyncClient(timeout=15.0)
@@ -40,11 +38,13 @@ class AlertDeliveryService:
         if self._http_client:
             await self._http_client.aclose()
 
-    async def deliver(self, alert: Alert, channels: List[str]) -> Dict[str, bool]:
-        results: Dict[str, bool] = {}
+    async def deliver(self, alert: Alert, channels: list[str]) -> dict[str, bool]:
+        results: dict[str, bool] = {}
         tasks = []
 
-        severity = SeverityLevel(alert.severity) if isinstance(alert.severity, str) else alert.severity
+        severity = (
+            SeverityLevel(alert.severity) if isinstance(alert.severity, str) else alert.severity
+        )
 
         for channel in channels:
             if channel == "email":
@@ -59,7 +59,12 @@ class AlertDeliveryService:
                 success = await coro
                 results[channel_name] = success
             except Exception as exc:
-                logger.error("alert_delivery_failed", channel=channel_name, alert_id=str(alert.id), error=str(exc))
+                logger.error(
+                    "alert_delivery_failed",
+                    channel=channel_name,
+                    alert_id=str(alert.id),
+                    error=str(exc),
+                )
                 results[channel_name] = False
 
         return results
@@ -70,7 +75,6 @@ class AlertDeliveryService:
             return False
 
         try:
-            import smtplib
             from email.mime.multipart import MIMEMultipart
             from email.mime.text import MIMEText
 
@@ -96,8 +100,8 @@ View dashboard: http://localhost:3000
 <html><body style="font-family: Arial, sans-serif; background: #0d1525; color: #e2eaff; padding: 20px;">
 <div style="max-width: 600px; margin: 0 auto; background: #111d30; border: 1px solid rgba(56,100,180,0.3); border-radius: 8px; padding: 24px;">
   <div style="display: flex; align-items: center; margin-bottom: 16px;">
-    <span style="font-size: 24px; margin-right: 12px;">{SEVERITY_EMOJI.get(severity, '⚠️')}</span>
-    <h1 style="margin: 0; font-size: 18px; color: {SEVERITY_COLOR.get(severity, '#ffffff')};">
+    <span style="font-size: 24px; margin-right: 12px;">{SEVERITY_EMOJI.get(severity, "⚠️")}</span>
+    <h1 style="margin: 0; font-size: 18px; color: {SEVERITY_COLOR.get(severity, "#ffffff")};">
       {alert.title}
     </h1>
   </div>
@@ -130,6 +134,7 @@ View dashboard: http://localhost:3000
 
     def _send_smtp(self, msg) -> None:
         import smtplib
+
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT) as server:
             server.ehlo()
             server.starttls()
@@ -145,7 +150,9 @@ View dashboard: http://localhost:3000
             "title": alert.title,
             "message": alert.message,
             "severity": severity.value,
-            "triggered_at": alert.triggered_at.isoformat() if hasattr(alert.triggered_at, 'isoformat') else str(alert.triggered_at),
+            "triggered_at": alert.triggered_at.isoformat()
+            if hasattr(alert.triggered_at, "isoformat")
+            else str(alert.triggered_at),
             "event_id": str(alert.event_id) if alert.event_id else None,
             "reasoning": alert.reasoning,
             "source": "crisisradar",

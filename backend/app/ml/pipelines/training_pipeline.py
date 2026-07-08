@@ -2,16 +2,21 @@ import os
 import pickle
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegressor, IsolationForest
 from sklearn.metrics import (
-    f1_score, mean_absolute_error, mean_squared_error,
-    precision_score, r2_score, recall_score, roc_auc_score,
+    f1_score,
+    mean_absolute_error,
+    mean_squared_error,
+    precision_score,
+    r2_score,
+    recall_score,
+    roc_auc_score,
 )
-from sklearn.model_selection import cross_val_score, train_test_split
+from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
 from app.core.config import settings
@@ -21,9 +26,17 @@ logger = get_logger(__name__)
 
 
 class TrainingResult:
-    def __init__(self, model_name: str, version: str, metrics: Dict[str, float],
-                 artifact_path: str, training_samples: int, duration_seconds: float,
-                 feature_importance: Dict[str, float] = None, parameters: Dict[str, Any] = None):
+    def __init__(
+        self,
+        model_name: str,
+        version: str,
+        metrics: dict[str, float],
+        artifact_path: str,
+        training_samples: int,
+        duration_seconds: float,
+        feature_importance: dict[str, float] | None = None,
+        parameters: dict[str, Any] | None = None,
+    ):
         self.model_name = model_name
         self.version = version
         self.metrics = metrics
@@ -38,19 +51,31 @@ class TrainingResult:
 class SeverityModelTrainer:
     MODEL_NAME = "severity_scorer"
     FEATURE_NAMES = [
-        "magnitude_normalized", "magnitude_squared", "population_density_factor",
-        "historical_risk_score", "is_high_risk_region", "temporal_hour_sin",
-        "temporal_hour_cos", "temporal_month_sin", "temporal_month_cos",
-        "event_type_encoded", "recency_score", "confidence_weight",
-        "has_casualty_data", "casualty_normalized", "displacement_normalized",
-        "affected_area_log", "magnitude_x_population", "historical_x_region",
+        "magnitude_normalized",
+        "magnitude_squared",
+        "population_density_factor",
+        "historical_risk_score",
+        "is_high_risk_region",
+        "temporal_hour_sin",
+        "temporal_hour_cos",
+        "temporal_month_sin",
+        "temporal_month_cos",
+        "event_type_encoded",
+        "recency_score",
+        "confidence_weight",
+        "has_casualty_data",
+        "casualty_normalized",
+        "displacement_normalized",
+        "affected_area_log",
+        "magnitude_x_population",
+        "historical_x_region",
     ]
 
-    def __init__(self, model_dir: str = None):
+    def __init__(self, model_dir: str | None = None):
         self._model_dir = model_dir or settings.ML_MODEL_DIR
         os.makedirs(self._model_dir, exist_ok=True)
 
-    def train(self, X: np.ndarray, y: np.ndarray, version: str = None) -> TrainingResult:
+    def train(self, X: np.ndarray, y: np.ndarray, version: str | None = None) -> TrainingResult:
         if version is None:
             version = datetime.utcnow().strftime("v%Y%m%d_%H%M%S")
 
@@ -78,10 +103,12 @@ class SeverityModelTrainer:
         }
 
         feature_importance = {}
-        if hasattr(model, "feature_importances_") and len(self.FEATURE_NAMES) == len(model.feature_importances_):
+        if hasattr(model, "feature_importances_") and len(self.FEATURE_NAMES) == len(
+            model.feature_importances_
+        ):
             feature_importance = {
                 name: float(imp)
-                for name, imp in zip(self.FEATURE_NAMES, model.feature_importances_)
+                for name, imp in zip(self.FEATURE_NAMES, model.feature_importances_, strict=False)
             }
 
         artifact_path = os.path.join(self._model_dir, "severity_model.pkl")
@@ -102,7 +129,7 @@ class SeverityModelTrainer:
             parameters=params,
         )
 
-    def evaluate(self, model, X_test: np.ndarray, y_test: np.ndarray) -> Dict[str, float]:
+    def evaluate(self, model, X_test: np.ndarray, y_test: np.ndarray) -> dict[str, float]:
         y_pred = model.predict(X_test)
         return {
             "mse": float(mean_squared_error(y_test, y_pred)),
@@ -114,18 +141,28 @@ class SeverityModelTrainer:
 class EscalationModelTrainer:
     MODEL_NAME = "escalation_forecaster"
     FEATURE_NAMES = [
-        "severity_score", "magnitude_normalized", "event_type_weight",
-        "is_slow_onset", "confidence_score", "has_casualties", "casualty_log",
-        "displacement_log", "area_log", "age_hours_normalized",
-        "hour_sin", "hour_cos", "month_normalized",
-        "is_high_pop_country", "source_reliability",
+        "severity_score",
+        "magnitude_normalized",
+        "event_type_weight",
+        "is_slow_onset",
+        "confidence_score",
+        "has_casualties",
+        "casualty_log",
+        "displacement_log",
+        "area_log",
+        "age_hours_normalized",
+        "hour_sin",
+        "hour_cos",
+        "month_normalized",
+        "is_high_pop_country",
+        "source_reliability",
     ]
 
-    def __init__(self, model_dir: str = None):
+    def __init__(self, model_dir: str | None = None):
         self._model_dir = model_dir or settings.ML_MODEL_DIR
         os.makedirs(self._model_dir, exist_ok=True)
 
-    def train(self, X: np.ndarray, y: np.ndarray, version: str = None) -> TrainingResult:
+    def train(self, X: np.ndarray, y: np.ndarray, version: str | None = None) -> TrainingResult:
         if version is None:
             version = datetime.utcnow().strftime("v%Y%m%d_%H%M%S")
 
@@ -164,7 +201,9 @@ class EscalationModelTrainer:
             if hasattr(base, "feature_importances_"):
                 feature_importance = {
                     name: float(imp)
-                    for name, imp in zip(self.FEATURE_NAMES, base.feature_importances_)
+                    for name, imp in zip(
+                        self.FEATURE_NAMES, base.feature_importances_, strict=False
+                    )
                 }
 
         artifact_path = os.path.join(self._model_dir, "escalation_model.pkl")
@@ -189,11 +228,13 @@ class EscalationModelTrainer:
 class AnomalyModelTrainer:
     MODEL_NAME = "anomaly_detector"
 
-    def __init__(self, model_dir: str = None):
+    def __init__(self, model_dir: str | None = None):
         self._model_dir = model_dir or settings.ML_MODEL_DIR
         os.makedirs(self._model_dir, exist_ok=True)
 
-    def train(self, X: np.ndarray, contamination: float = 0.05, version: str = None) -> TrainingResult:
+    def train(
+        self, X: np.ndarray, contamination: float = 0.05, version: str | None = None
+    ) -> TrainingResult:
         if version is None:
             version = datetime.utcnow().strftime("v%Y%m%d_%H%M%S")
 
@@ -212,7 +253,7 @@ class AnomalyModelTrainer:
         model = IsolationForest(**params)
         model.fit(X_scaled)
 
-        scores = model.decision_function(X_scaled)
+        model.decision_function(X_scaled)
         labels = model.predict(X_scaled)
         anomaly_rate = float(np.sum(labels == -1) / len(labels))
 
@@ -225,7 +266,9 @@ class AnomalyModelTrainer:
             pickle.dump(scaler, f)
 
         duration = time.perf_counter() - start
-        logger.info("anomaly_model_trained", version=version, anomaly_rate=anomaly_rate, samples=len(X))
+        logger.info(
+            "anomaly_model_trained", version=version, anomaly_rate=anomaly_rate, samples=len(X)
+        )
 
         return TrainingResult(
             model_name=self.MODEL_NAME,

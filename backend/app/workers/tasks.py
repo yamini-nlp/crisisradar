@@ -1,6 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta
-from typing import Any, Dict, List
+from typing import Any
 
 from app.core.logging import get_logger
 from app.workers.celery_app import celery_app
@@ -29,13 +29,17 @@ def ingest_usgs(self):
     return run_async(_ingest_usgs_async())
 
 
-async def _ingest_usgs_async() -> Dict[str, Any]:
-    from app.infrastructure.external.clients.usgs_client import USGSClient
-    from app.infrastructure.database.session import get_db_session
-    from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
-    from app.infrastructure.database.models.orm_models import IngestionJobModel, SourceHealthModel
-    from sqlalchemy import select
+async def _ingest_usgs_async() -> dict[str, Any]:
     import uuid
+
+    from sqlalchemy import select
+
+    from app.infrastructure.database.models.orm_models import IngestionJobModel, SourceHealthModel
+    from app.infrastructure.database.repositories.crisis_event_repository import (
+        CrisisEventRepository,
+    )
+    from app.infrastructure.database.session import get_db_session
+    from app.infrastructure.external.clients.usgs_client import USGSClient
 
     start_time = datetime.utcnow()
     job_id = uuid.uuid4()
@@ -60,7 +64,9 @@ async def _ingest_usgs_async() -> Dict[str, Any]:
             repo = CrisisEventRepository(db)
             inserted = await repo.bulk_upsert(events)
 
-            result = await db.execute(select(SourceHealthModel).where(SourceHealthModel.source == "usgs"))
+            result = await db.execute(
+                select(SourceHealthModel).where(SourceHealthModel.source == "usgs")
+            )
             health = result.scalar_one_or_none()
             if not health:
                 health = SourceHealthModel(source="usgs")
@@ -100,7 +106,9 @@ async def _ingest_usgs_async() -> Dict[str, Any]:
                 job.completed_at = datetime.utcnow()
                 await db.flush()
 
-            result2 = await db.execute(select(SourceHealthModel).where(SourceHealthModel.source == "usgs"))
+            result2 = await db.execute(
+                select(SourceHealthModel).where(SourceHealthModel.source == "usgs")
+            )
             health = result2.scalar_one_or_none()
             if not health:
                 health = SourceHealthModel(source="usgs")
@@ -128,10 +136,12 @@ def ingest_nasa_eonet(self):
     return run_async(_ingest_nasa_async())
 
 
-async def _ingest_nasa_async() -> Dict[str, Any]:
-    from app.infrastructure.external.clients.nasa_eonet_client import NASAEONETClient
+async def _ingest_nasa_async() -> dict[str, Any]:
+    from app.infrastructure.database.repositories.crisis_event_repository import (
+        CrisisEventRepository,
+    )
     from app.infrastructure.database.session import get_db_session
-    from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
+    from app.infrastructure.external.clients.nasa_eonet_client import NASAEONETClient
 
     async with NASAEONETClient() as client:
         events = await client.fetch_active_events(days=1)
@@ -156,10 +166,12 @@ def ingest_reliefweb(self):
     return run_async(_ingest_reliefweb_async())
 
 
-async def _ingest_reliefweb_async() -> Dict[str, Any]:
-    from app.infrastructure.external.clients.reliefweb_client import ReliefWebClient
+async def _ingest_reliefweb_async() -> dict[str, Any]:
+    from app.infrastructure.database.repositories.crisis_event_repository import (
+        CrisisEventRepository,
+    )
     from app.infrastructure.database.session import get_db_session
-    from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
+    from app.infrastructure.external.clients.reliefweb_client import ReliefWebClient
 
     async with ReliefWebClient() as client:
         events = await client.fetch_disasters(limit=100)
@@ -177,13 +189,15 @@ def score_events(self):
     return run_async(_score_events_async())
 
 
-async def _score_events_async() -> Dict[str, Any]:
+async def _score_events_async() -> dict[str, Any]:
+    from sqlalchemy import select
+
+    from app.infrastructure.database.models.orm_models import EventModel, SeverityScoreModel
+    from app.infrastructure.database.repositories.crisis_event_repository import (
+        CrisisEventRepository,
+    )
     from app.infrastructure.database.session import get_db_session
-    from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
-    from app.infrastructure.database.models.orm_models import SeverityScoreModel, EventModel
     from app.ml.models.severity_engine import SeverityScoringEngine
-    from sqlalchemy import select, and_
-    from sqlalchemy.orm import joinedload
 
     engine = SeverityScoringEngine()
 
@@ -191,7 +205,7 @@ async def _score_events_async() -> Dict[str, Any]:
         result = await db.execute(
             select(EventModel)
             .outerjoin(SeverityScoreModel, EventModel.id == SeverityScoreModel.event_id)
-            .where(SeverityScoreModel.id == None)
+            .where(SeverityScoreModel.id is None)
             .order_by(EventModel.occurred_at.desc())
             .limit(200)
         )
@@ -200,7 +214,6 @@ async def _score_events_async() -> Dict[str, Any]:
     if not unscored_events_raw:
         return {"scored": 0}
 
-    from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
     async with get_db_session() as db:
         repo = CrisisEventRepository(db)
         unscored = []
@@ -213,16 +226,18 @@ async def _score_events_async() -> Dict[str, Any]:
         try:
             score = await engine.compute_severity(event)
             async with get_db_session() as db:
-                db.add(SeverityScoreModel(
-                    event_id=event.id,
-                    score=score.score,
-                    confidence_lower=score.confidence_lower,
-                    confidence_upper=score.confidence_upper,
-                    severity_level=score.severity_level.value,
-                    feature_contributions=score.feature_contributions,
-                    model_version=score.model_version,
-                    explanation=score.explanation,
-                ))
+                db.add(
+                    SeverityScoreModel(
+                        event_id=event.id,
+                        score=score.score,
+                        confidence_lower=score.confidence_lower,
+                        confidence_upper=score.confidence_upper,
+                        severity_level=score.severity_level.value,
+                        feature_contributions=score.feature_contributions,
+                        model_version=score.model_version,
+                        explanation=score.explanation,
+                    )
+                )
                 await db.flush()
             scored += 1
         except Exception as exc:
@@ -237,15 +252,18 @@ def cluster_events(self):
     return run_async(_cluster_events_async())
 
 
-async def _cluster_events_async() -> Dict[str, Any]:
-    from app.infrastructure.database.session import get_db_session
-    from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
-    from app.infrastructure.database.models.orm_models import EventModel, CrisisClusterModel
-    from app.domain.services.clustering_service import GeospatialClusteringService
+async def _cluster_events_async() -> dict[str, Any]:
+
+    from geoalchemy2 import WKTElement
     from sqlalchemy import select
     from sqlalchemy.orm import joinedload
-    from geoalchemy2 import WKTElement
-    import uuid
+
+    from app.domain.services.clustering_service import GeospatialClusteringService
+    from app.infrastructure.database.models.orm_models import CrisisClusterModel, EventModel
+    from app.infrastructure.database.repositories.crisis_event_repository import (
+        CrisisEventRepository,
+    )
+    from app.infrastructure.database.session import get_db_session
 
     service = GeospatialClusteringService()
     since = datetime.utcnow() - timedelta(days=7)
@@ -255,7 +273,7 @@ async def _cluster_events_async() -> Dict[str, Any]:
             select(EventModel)
             .options(joinedload(EventModel.severity_score))
             .where(EventModel.occurred_at >= since)
-            .where(EventModel.location != None)
+            .where(EventModel.location is not None)
             .limit(5000)
         )
         raw_events = result.unique().scalars().all()
@@ -283,7 +301,9 @@ async def _cluster_events_async() -> Dict[str, Any]:
                     "min_longitude": cluster.bounding_box.min_longitude,
                     "max_latitude": cluster.bounding_box.max_latitude,
                     "max_longitude": cluster.bounding_box.max_longitude,
-                } if cluster.bounding_box else None,
+                }
+                if cluster.bounding_box
+                else None,
             )
             db.add(model)
         await db.flush()
@@ -297,19 +317,22 @@ def check_alert_rules(self):
     return run_async(_check_alert_rules_async())
 
 
-async def _check_alert_rules_async() -> Dict[str, Any]:
-    from app.infrastructure.database.session import get_db_session
-    from app.infrastructure.database.models.orm_models import (
-        AlertRuleModel, AlertModel, EventModel, SeverityScoreModel
-    )
-    from sqlalchemy import select, and_
+async def _check_alert_rules_async() -> dict[str, Any]:
     import uuid
+
+    from sqlalchemy import and_, select
+
+    from app.infrastructure.database.models.orm_models import (
+        AlertModel,
+        AlertRuleModel,
+        EventModel,
+        SeverityScoreModel,
+    )
+    from app.infrastructure.database.session import get_db_session
 
     fired = 0
     async with get_db_session() as db:
-        rules_result = await db.execute(
-            select(AlertRuleModel).where(AlertRuleModel.is_active == True)
-        )
+        rules_result = await db.execute(select(AlertRuleModel).where(AlertRuleModel.is_active))
         rules = rules_result.scalars().all()
 
         for rule in rules:
@@ -376,11 +399,13 @@ def compute_data_quality(self):
     return run_async(_compute_data_quality_async())
 
 
-async def _compute_data_quality_async() -> Dict[str, Any]:
-    from app.infrastructure.database.session import get_db_session
-    from app.infrastructure.database.models.orm_models import EventModel, DataQualityMetricModel
-    from sqlalchemy import select, func, and_
+async def _compute_data_quality_async() -> dict[str, Any]:
     import uuid
+
+    from sqlalchemy import and_, func, select
+
+    from app.infrastructure.database.models.orm_models import DataQualityMetricModel, EventModel
+    from app.infrastructure.database.session import get_db_session
 
     sources = ["usgs", "nasa_eonet", "reliefweb"]
     now = datetime.utcnow()
@@ -404,7 +429,7 @@ async def _compute_data_quality_async() -> Dict[str, Any]:
 
             no_location_result = await db.execute(
                 select(func.count(EventModel.id)).where(
-                    and_(EventModel.source == source, EventModel.location == None)
+                    and_(EventModel.source == source, EventModel.location is None)
                 )
             )
             no_location = no_location_result.scalar() or 0

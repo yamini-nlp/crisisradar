@@ -1,23 +1,24 @@
-from typing import Any, Dict, List, Optional
+from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.schemas import (
-    BoundingBox,
     CrisisEventDetailSchema,
     CrisisEventListItemSchema,
     EscalationPredictionSchema,
     EventFilterSchema,
     EventStatusEnum,
-    EventTypeEnum,
-    IngestionSourceEnum,
     PaginatedResponse,
 )
 from app.core.logging import get_logger
-from app.domain.entities.crisis_event import BoundingBox as DomainBBox
-from app.domain.entities.crisis_event import EventStatus, EventType, IngestionSource
+from app.domain.entities.crisis_event import (
+    BoundingBox as DomainBBox,
+    EventStatus,
+    EventType,
+    IngestionSource,
+)
 from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
 from app.infrastructure.database.session import get_db
 from app.ml.models.escalation_engine import EscalationForecastingEngine
@@ -30,8 +31,16 @@ _severity_engine = SeverityScoringEngine()
 _escalation_engine = EscalationForecastingEngine()
 
 
-def _domain_bbox(filters: EventFilterSchema) -> Optional[DomainBBox]:
-    if all(v is not None for v in [filters.min_latitude, filters.max_latitude, filters.min_longitude, filters.max_longitude]):
+def _domain_bbox(filters: EventFilterSchema) -> DomainBBox | None:
+    if all(
+        v is not None
+        for v in [
+            filters.min_latitude,
+            filters.max_latitude,
+            filters.min_longitude,
+            filters.max_longitude,
+        ]
+    ):
         return DomainBBox(
             min_latitude=filters.min_latitude,
             min_longitude=filters.min_longitude,
@@ -45,21 +54,21 @@ def _domain_bbox(filters: EventFilterSchema) -> Optional[DomainBBox]:
 async def list_events(
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
-    event_types: Optional[str] = Query(None, description="Comma-separated event types"),
-    sources: Optional[str] = Query(None, description="Comma-separated sources"),
-    status: Optional[EventStatusEnum] = Query(None),
-    min_severity: Optional[float] = Query(None, ge=0.0, le=10.0),
-    max_severity: Optional[float] = Query(None, ge=0.0, le=10.0),
-    start_date: Optional[str] = Query(None),
-    end_date: Optional[str] = Query(None),
-    country_code: Optional[str] = Query(None),
-    search_query: Optional[str] = Query(None),
+    event_types: str | None = Query(None, description="Comma-separated event types"),
+    sources: str | None = Query(None, description="Comma-separated sources"),
+    status: EventStatusEnum | None = Query(None),
+    min_severity: float | None = Query(None, ge=0.0, le=10.0),
+    max_severity: float | None = Query(None, ge=0.0, le=10.0),
+    start_date: str | None = Query(None),
+    end_date: str | None = Query(None),
+    country_code: str | None = Query(None),
+    search_query: str | None = Query(None),
     sort_by: str = Query("occurred_at"),
     sort_desc: bool = Query(True),
-    min_lat: Optional[float] = Query(None, ge=-90, le=90),
-    max_lat: Optional[float] = Query(None, ge=-90, le=90),
-    min_lon: Optional[float] = Query(None, ge=-180, le=180),
-    max_lon: Optional[float] = Query(None, ge=-180, le=180),
+    min_lat: float | None = Query(None, ge=-90, le=90),
+    max_lat: float | None = Query(None, ge=-90, le=90),
+    min_lon: float | None = Query(None, ge=-180, le=180),
+    max_lon: float | None = Query(None, ge=-180, le=180),
     db: AsyncSession = Depends(get_db),
 ):
     from datetime import datetime
@@ -77,14 +86,18 @@ async def list_events(
     parsed_start = None
     if start_date:
         try:
-            parsed_start = datetime.fromisoformat(start_date.replace("Z", "+00:00")).replace(tzinfo=None)
+            parsed_start = datetime.fromisoformat(start_date.replace("Z", "+00:00")).replace(
+                tzinfo=None
+            )
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid start_date format")
 
     parsed_end = None
     if end_date:
         try:
-            parsed_end = datetime.fromisoformat(end_date.replace("Z", "+00:00")).replace(tzinfo=None)
+            parsed_end = datetime.fromisoformat(end_date.replace("Z", "+00:00")).replace(
+                tzinfo=None
+            )
         except ValueError:
             raise HTTPException(status_code=400, detail="Invalid end_date format")
 
@@ -116,6 +129,7 @@ async def list_events(
     )
 
     import math
+
     items = []
     for event in events:
         item = _event_to_list_schema(event)
@@ -139,7 +153,11 @@ async def get_event(event_id: UUID, db: AsyncSession = Depends(get_db)):
     return _event_to_detail_schema(event)
 
 
-@router.get("/{event_id}/predictions", response_model=EscalationPredictionSchema, summary="Get escalation prediction")
+@router.get(
+    "/{event_id}/predictions",
+    response_model=EscalationPredictionSchema,
+    summary="Get escalation prediction",
+)
 async def get_event_predictions(event_id: UUID, db: AsyncSession = Depends(get_db)):
     repo = CrisisEventRepository(db)
     event = await repo.get_by_id(event_id)
@@ -177,8 +195,14 @@ async def get_event_predictions(event_id: UUID, db: AsyncSession = Depends(get_d
     )
 
 
-@router.get("/{event_id}/similar", response_model=List[CrisisEventListItemSchema], summary="Get similar historical events")
-async def get_similar_events(event_id: UUID, limit: int = Query(10, ge=1, le=50), db: AsyncSession = Depends(get_db)):
+@router.get(
+    "/{event_id}/similar",
+    response_model=list[CrisisEventListItemSchema],
+    summary="Get similar historical events",
+)
+async def get_similar_events(
+    event_id: UUID, limit: int = Query(10, ge=1, le=50), db: AsyncSession = Depends(get_db)
+):
     repo = CrisisEventRepository(db)
     event = await repo.get_by_id(event_id)
     if not event:
@@ -187,7 +211,7 @@ async def get_similar_events(event_id: UUID, limit: int = Query(10, ge=1, le=50)
     return [_event_to_list_schema(e) for e in similar]
 
 
-def _event_to_list_schema(event) -> Dict[str, Any]:
+def _event_to_list_schema(event) -> dict[str, Any]:
     location = None
     if event.location:
         location = {"latitude": event.location.latitude, "longitude": event.location.longitude}
@@ -232,7 +256,7 @@ def _event_to_list_schema(event) -> Dict[str, Any]:
     }
 
 
-def _event_to_detail_schema(event) -> Dict[str, Any]:
+def _event_to_detail_schema(event) -> dict[str, Any]:
     base = _event_to_list_schema(event)
     base["description"] = event.description
     base["affected_area_km2"] = event.affected_area_km2

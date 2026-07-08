@@ -1,7 +1,6 @@
 import os
 import pickle
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 from sklearn.ensemble import IsolationForest
@@ -16,8 +15,8 @@ logger = get_logger(__name__)
 
 class AnomalyDetectionEngine:
     def __init__(self):
-        self._isolation_forest: Optional[IsolationForest] = None
-        self._scaler: Optional[StandardScaler] = None
+        self._isolation_forest: IsolationForest | None = None
+        self._scaler: StandardScaler | None = None
         self._model_loaded = False
         self._contamination = 0.05
         self._load_models()
@@ -62,21 +61,24 @@ class AnomalyDetectionEngine:
         day_of_week = event.occurred_at.weekday()
         month = event.occurred_at.month - 1
 
-        return np.array([
-            magnitude,
-            severity,
-            confidence,
-            has_casualties,
-            casualty_count,
-            displacement,
-            affected_area,
-            np.sin(2 * np.pi * hour / 24),
-            np.cos(2 * np.pi * hour / 24),
-            np.sin(2 * np.pi * day_of_week / 7),
-            np.cos(2 * np.pi * day_of_week / 7),
-            np.sin(2 * np.pi * month / 12),
-            np.cos(2 * np.pi * month / 12),
-        ], dtype=np.float32)
+        return np.array(
+            [
+                magnitude,
+                severity,
+                confidence,
+                has_casualties,
+                casualty_count,
+                displacement,
+                affected_area,
+                np.sin(2 * np.pi * hour / 24),
+                np.cos(2 * np.pi * hour / 24),
+                np.sin(2 * np.pi * day_of_week / 7),
+                np.cos(2 * np.pi * day_of_week / 7),
+                np.sin(2 * np.pi * month / 12),
+                np.cos(2 * np.pi * month / 12),
+            ],
+            dtype=np.float32,
+        )
 
     def _determine_anomaly_type(self, features: np.ndarray, event: CrisisEvent) -> str:
         magnitude = features[0]
@@ -94,11 +96,23 @@ class AnomalyDetectionEngine:
             return "mass_displacement"
         return "statistical_outlier"
 
-    def _compute_contributing_features(self, features: np.ndarray, anomaly_score: float) -> Dict[str, float]:
+    def _compute_contributing_features(
+        self, features: np.ndarray, anomaly_score: float
+    ) -> dict[str, float]:
         feature_names = [
-            "magnitude", "severity", "confidence", "has_casualties",
-            "casualty_count_log", "displacement_log", "affected_area_log",
-            "hour_sin", "hour_cos", "day_sin", "day_cos", "month_sin", "month_cos",
+            "magnitude",
+            "severity",
+            "confidence",
+            "has_casualties",
+            "casualty_count_log",
+            "displacement_log",
+            "affected_area_log",
+            "hour_sin",
+            "hour_cos",
+            "day_sin",
+            "day_cos",
+            "month_sin",
+            "month_cos",
         ]
         contributions = {}
         for i, name in enumerate(feature_names):
@@ -150,7 +164,9 @@ class AnomalyDetectionEngine:
             anomaly_type = self._determine_anomaly_type(features[0], event)
 
         contributing_features = self._compute_contributing_features(features[0], anomaly_score)
-        description = self._build_description(anomaly_type, anomaly_score, event) if is_anomaly else ""
+        description = (
+            self._build_description(anomaly_type, anomaly_score, event) if is_anomaly else ""
+        )
 
         return AnomalyDetection(
             event_id=event.id,
@@ -173,7 +189,7 @@ class AnomalyDetectionEngine:
             score += 0.1
         return min(score, 1.0)
 
-    async def batch_detect(self, events: List[CrisisEvent]) -> List[AnomalyDetection]:
+    async def batch_detect(self, events: list[CrisisEvent]) -> list[AnomalyDetection]:
         if not events:
             return []
 
@@ -200,17 +216,25 @@ class AnomalyDetectionEngine:
                 for i, event in enumerate(events):
                     anomaly_score = float(-raw_scores[i])
                     is_anomaly = bool(predictions[i] == -1)
-                    anomaly_type = self._determine_anomaly_type(features_list[i], event) if is_anomaly else ""
+                    anomaly_type = (
+                        self._determine_anomaly_type(features_list[i], event) if is_anomaly else ""
+                    )
                     contrib = self._compute_contributing_features(features_list[i], anomaly_score)
-                    description = self._build_description(anomaly_type, anomaly_score, event) if is_anomaly else ""
-                    results.append(AnomalyDetection(
-                        event_id=event.id,
-                        anomaly_score=round(anomaly_score, 4),
-                        is_anomaly=is_anomaly,
-                        anomaly_type=anomaly_type,
-                        contributing_features=contrib,
-                        description=description,
-                    ))
+                    description = (
+                        self._build_description(anomaly_type, anomaly_score, event)
+                        if is_anomaly
+                        else ""
+                    )
+                    results.append(
+                        AnomalyDetection(
+                            event_id=event.id,
+                            anomaly_score=round(anomaly_score, 4),
+                            is_anomaly=is_anomaly,
+                            anomaly_type=anomaly_type,
+                            contributing_features=contrib,
+                            description=description,
+                        )
+                    )
             except Exception as exc:
                 logger.error("batch_anomaly_detect_failed", error=str(exc))
                 for event in events:
@@ -221,7 +245,7 @@ class AnomalyDetectionEngine:
 
         return results
 
-    async def train_on_historical(self, events: List[CrisisEvent]) -> Dict[str, Any]:
+    async def train_on_historical(self, events: list[CrisisEvent]) -> dict[str, Any]:
         if len(events) < 50:
             return {"status": "insufficient_data", "required": 50, "provided": len(events)}
 

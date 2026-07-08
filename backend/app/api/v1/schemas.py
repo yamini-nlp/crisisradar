@@ -54,7 +54,7 @@ class GeoPointSchema(BaseModel):
 
 
 class SeverityScoreSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     score: float = Field(ge=0.0, le=10.0)
@@ -68,7 +68,7 @@ class SeverityScoreSchema(BaseModel):
 
 
 class EscalationPredictionSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     probability_7d: float = Field(ge=0.0, le=1.0)
@@ -213,7 +213,7 @@ class AlertRuleSchema(AlertRuleCreateSchema):
 
 
 class ModelVersionSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     model_name: str

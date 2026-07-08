@@ -1,9 +1,9 @@
+import bcrypt
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Security, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from app.api.v1.schemas import LoginRequestSchema, TokenResponseSchema
 from app.core.config import settings
@@ -12,19 +12,30 @@ from app.core.logging import get_logger
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = get_logger(__name__)
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 bearer_scheme = HTTPBearer(auto_error=False)
 api_key_header = APIKeyHeader(name=settings.API_KEY_HEADER, auto_error=False)
+
+
+def hash_password(plain: str) -> str:
+    return bcrypt.hashpw(plain.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(plain: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+    except ValueError:
+        return False
+
 
 DEMO_USERS = {
     "admin": {
         "username": "admin",
-        "hashed_password": pwd_context.hash("crisisradar_admin"),
+        "hashed_password": hash_password("crisisradar_admin"),
         "role": "admin",
     },
     "analyst": {
         "username": "analyst",
-        "hashed_password": pwd_context.hash("crisisradar_analyst"),
+        "hashed_password": hash_password("crisisradar_analyst"),
         "role": "analyst",
     },
 }
@@ -39,10 +50,6 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     )
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
-
-
-def verify_password(plain: str, hashed: str) -> bool:
-    return pwd_context.verify(plain, hashed)
 
 
 def decode_token(token: str) -> dict:

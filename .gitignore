@@ -38,3 +38,6 @@ logs/
 
 # Docker volumes data (if ever created locally)
 airflow_logs/
+
+**/*.pkl
+!backend/ml_models/*.pkl

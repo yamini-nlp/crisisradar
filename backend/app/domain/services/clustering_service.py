@@ -30,6 +30,7 @@ class GeospatialClusteringService:
     def __init__(self):
         self._min_cluster_size = 3
         self._max_cluster_radius_km = 500.0
+        self._hdbscan_min_events = 20
 
     def _coordinates_to_array(self, events: list[CrisisEvent]) -> np.ndarray:
         coords = []
@@ -94,6 +95,9 @@ class GeospatialClusteringService:
         events_with_location = [e for e in events if e.location]
         if len(events_with_location) < self._min_cluster_size:
             return []
+
+        if len(events_with_location) < self._hdbscan_min_events:
+            return self._dbscan_cluster(events_with_location)
 
         try:
             return self._hdbscan_cluster(events_with_location)

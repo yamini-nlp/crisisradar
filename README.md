@@ -1,402 +1,324 @@
-# CrisisRadar 🌍
+# 🌍 CrisisRadar
 
-**Real-time global disaster intelligence platform** with ML-driven severity scoring, escalation forecasting, geospatial clustering, and anomaly detection.
+**Real-time global disaster data platform** — aggregates live crisis events, applies ML-based severity/escalation/anomaly scoring with a rule-based fallback path, and serves the result through a FastAPI backend and Next.js dashboard, built as a domain-driven, multi-service system across ingestion, ML, and orchestration layers.
 
-[![CI/CD](https://github.com/your-org/crisisradar/actions/workflows/ci.yml/badge.svg)](https://github.com/your-org/crisisradar/actions)
-[![Python](https://img.shields.io/badge/Python-3.12-blue)](https://www.python.org)
-[![Next.js](https://img.shields.io/badge/Next.js-15-black)](https://nextjs.org)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green)](https://fastapi.tiangolo.com)
-[![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+**Demo video:** [add link here — see "Recording a Demo Video" below]
+
+**Live Demo:** Not deployed. The stack requires 12 concurrent services (Postgres+PostGIS, Redis, RabbitMQ, Celery, Airflow, Prometheus, Grafana, backend, frontend) — see [Local Setup](#-local-setup) to run it with Docker Compose, and [Limitations](#-Limitations) for why it isn't hosted live.
+
+**Repository:** https://github.com/yamini-nlp/CrisisRadar
+
+![Python](https://img.shields.io/badge/Python-3.12-blue?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=next.js&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20PostGIS-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Airflow](https://img.shields.io/badge/Airflow-2.10-017CEE?style=flat-square&logo=apacheairflow&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)
 
 ---
 
-## Overview
+## 💡 Motivation
 
-CrisisRadar aggregates global crisis data from multiple authoritative sources (USGS, NASA EONET, ReliefWeb), applies machine learning pipelines for severity scoring and escalation prediction, detects statistical anomalies, performs geospatial clustering, and delivers real-time intelligence through a premium dashboard.
+Disaster-monitoring platforms typically make a hidden architectural choice: whether ML scoring depends on a trained model being available, and what happens when it isn't — during cold start, retraining, or a broken pickle load. Most implementations either hard-fail or silently return meaningless zeros. This project was built to make that choice explicit: every ML engine (severity, escalation, anomaly) is designed to load a trained model where one exists, and to fall back to a documented, rule-based scoring path where it doesn't, rather than degrading silently. The platform — real-time disaster intelligence — is the deployment context; the graceful-degradation design is the engineering question the codebase is organized around.
 
-### Architecture
+---
+
+## 🧭 Overview
+
+CrisisRadar ingests live events from three public disaster-data APIs (USGS earthquakes, NASA EONET, ReliefWeb), stores them in PostgreSQL with PostGIS for geospatial queries, scores them through three independent ML engines, and serves the result through a FastAPI backend and a Next.js dashboard with a live-updating map and WebSocket event feed.
+
+The backend follows a domain-driven, hexagonal structure: domain entities and services have no dependency on infrastructure, so the same clustering, severity, and escalation logic could run against a different database or a different set of upstream data sources without modification.
+
+---
+
+## 🎯 Problem Statement
+
+Global disaster information is scattered across single-purpose sources — a seismic feed here, a humanitarian-report feed there — each with its own schema, update cadence, and reliability characteristics. CrisisRadar normalizes these into one event model, adds derived signal (severity, escalation risk, anomaly flags, geospatial clusters) on top of the raw feed, and exposes it through one API and one dashboard, rather than requiring a separate integration per source.
+
+---
+
+## 🧩 What It Does
+
+**Data Ingestion**
+Three clients (`usgs_client.py`, `nasa_eonet_client.py`, `reliefweb_client.py`) poll the USGS Earthquake API, NASA EONET (wildfires, floods, volcanic activity, storms), and ReliefWeb (humanitarian reports) on a schedule, normalizing each into a shared `CrisisEvent` entity with provenance tracking back to the source.
+
+**ML Scoring**
+Three independent engines process each event:
+- **Severity Scoring** — an 18-feature vector (normalized magnitude, population-density priors by event type, historical risk baselines, high-risk-region flags, cyclical time-of-day/month encoding, casualty/displacement/affected-area figures, and interaction terms) feeds either a trained gradient-boosted model or a documented rule-based fallback (see [ML Model Lifecycle](#-ml-model-lifecycle-trained-vs-fallback-scoring)).
+- **Escalation Forecasting** — estimates a 7-day escalation probability from the same feature family.
+- **Anomaly Detection** — an Isolation Forest, trained on 3,000 historical USGS earthquake events via `train_on_historical` (see below).
+
+**Geospatial Clustering**
+`clustering_service.py` groups nearby events using HDBSCAN where available, falling back to scikit-learn's DBSCAN, and computes cluster centroids.
+
+**NLP Pipeline**
+`nlp/processor.py` runs spaCy (`en_core_web_sm`) for entity extraction and a HuggingFace sentiment pipeline over event text.
+
+**Real-Time Dashboard**
+A Next.js frontend renders events on an interactive map (Leaflet, loaded client-side, with a custom dark tile filter), a live WebSocket event feed, temporal trend charts (Recharts), an alert center, a data-quality-per-source view, and an ML model registry view.
+
+**API**
+A versioned REST API (`/api/v1`) with JWT auth, OpenAPI docs at `/docs`, a WebSocket endpoint for live events, and a Prometheus `/metrics` endpoint.
+
+---
+
+## 🏗️ Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        CrisisRadar                              │
+┌────────────────────────────────────────────────────────────────┐
+│                        CrisisRadar                             │
 ├─────────────┬──────────────────────────────────────────────────┤
-│  Frontend   │  Next.js 15 · Mapbox GL · Recharts · Zustand     │
-│  (Port 3000)│  Real-time WebSocket · Framer Motion             │
+│  Frontend   │  Next.js 15 · Leaflet (CDN-loaded) · Recharts    │
+│  (Port 3000)│  Zustand · TanStack Query · WebSocket client     │
 ├─────────────┼──────────────────────────────────────────────────┤
-│  Backend    │  FastAPI · SQLAlchemy 2.0 · Pydantic v2          │
-│  (Port 8000)│  WebSocket · JWT Auth · OpenAPI                  │
+│  Backend    │  FastAPI · SQLAlchemy 2.0 (async) · Pydantic v2  │
+│  (Port 8000)│  WebSocket · JWT auth · OpenAPI                  │
 ├─────────────┼──────────────────────────────────────────────────┤
-│  ML Layer   │  XGBoost · Isolation Forest · SHAP               │
-│             │  spaCy · HuggingFace · sentence-transformers      │
+│  ML Layer   │  XGBoost · Isolation Forest (scikit-learn)       │
+│             │  spaCy · HuggingFace transformers · sentence-    │
+│             │  transformers · HDBSCAN / DBSCAN                 │
 ├─────────────┼──────────────────────────────────────────────────┤
-│  Workers    │  Celery · RabbitMQ · 15-min ingestion schedules  │
+│  Workers    │  Celery + RabbitMQ · scheduled ingestion         │
 ├─────────────┼──────────────────────────────────────────────────┤
-│  Orchestr.  │  Apache Airflow 2.10 · DAG-driven ETL pipelines  │
+│  Orchestr.  │  Apache Airflow 2.10 · ETL + retraining DAGs     │
 ├─────────────┼──────────────────────────────────────────────────┤
-│  Data       │  PostgreSQL 16 + PostGIS · Redis 7               │
-│             │  Spatial indexes · Materialized views             │
+│  Data       │  PostgreSQL 16 + PostGIS · Redis 7 (cache/broker)│
 ├─────────────┼──────────────────────────────────────────────────┤
-│  Monitoring │  Prometheus · Grafana · Structured JSON logging  │
+│  Monitoring │  Prometheus · Grafana · structured JSON logging  │
 └─────────────┴──────────────────────────────────────────────────┘
 ```
 
----
+**Ingestion → scoring flow:**
+```
+USGS / NASA EONET / ReliefWeb
+        │  (Celery Beat, scheduled)
+        ▼
+  Ingestion clients → CrisisEvent (normalized)
+        │
+        ▼
+ Severity engine · Escalation engine · Anomaly engine · Clustering
+        │
+        ▼
+ PostgreSQL + PostGIS  ──►  FastAPI (/api/v1)  ──►  Next.js dashboard
+                                  │
+                                  └──► WebSocket → live event feed
+```
 
-## Features
-
-### Data Ingestion
-- **USGS Earthquake API** — real-time seismic event polling
-- **NASA EONET API** — wildfires, floods, volcanic activity, storms
-- **ReliefWeb API** — humanitarian crisis and disaster reports
-- Circuit breaker pattern with automatic recovery
-- Event deduplication with provenance tracking
-- Source health monitoring and quality metrics
-
-### ML Intelligence
-- **Severity Scoring Engine** — 0–10 score with confidence intervals, SHAP explanations
-- **Escalation Forecasting** — 7-day probability using XGBoost + calibrated predictions
-- **Anomaly Detection** — Isolation Forest with statistical outlier classification
-- **NLP Pipeline** — entity extraction, summarization, sentiment, multilingual detection
-- **Geospatial Clustering** — HDBSCAN/DBSCAN clustering with centroid computation
-
-### Real-Time Dashboard
-- Live Mapbox GL map with severity-colored event pins
-- Heatmap overlay and cluster visualization
-- WebSocket-powered live event feed
-- Temporal trend analysis with Recharts
-- Event detail drawer with full ML explainability
-- Alert center with acknowledgment workflow
-- Data quality monitoring per source
-- ML model registry with performance metrics
-
-### API
-- REST API with JWT + API key authentication
-- Full OpenAPI/Swagger documentation at `/docs`
-- Rate limiting, pagination, filtering, sorting
-- WebSocket endpoint for live streaming
+Airflow DAGs (`airflow/dags/`) separately orchestrate the ETL pipeline and periodic model retraining, independent of the request-serving path above.
 
 ---
 
-## Quick Start
+## 🧠 ML Model Lifecycle: Trained vs. Fallback Scoring
 
-### Prerequisites
-- Docker & Docker Compose
-- Make
-- OpenSSL (for SSL cert generation)
-- Mapbox account (for map tiles — free tier works)
+Each of the three ML engines checks for a trained model artifact on startup (`ML_MODEL_DIR`) and behaves differently depending on whether one is present:
 
-### 1. Clone and Configure
+| Engine | With trained model | Without one |
+|---|---|---|
+| Severity | Loads `severity_model.pkl` (+ calibration model) | Falls back to the rule-based feature score described above |
+| Escalation | Loads `escalation_model.pkl` | Falls back to a heuristic estimate from the same features |
+| Anomaly | Loads `anomaly_model.pkl` + scaler | Falls back to a per-event heuristic check |
+
+**Current state of this repository:** the anomaly engine's trained path has been exercised end-to-end. `train_on_historical` was run against 3,000 real historical earthquake events (magnitude ≥ 4.0, sourced live from the USGS Earthquake API, trailing 365 days — 3,000 was the request's result cap, so the true annual count for this magnitude range may be somewhat higher). This produced a trained `IsolationForest` (200 estimators, contamination = 0.05) and its `StandardScaler`, committed at `backend/ml_models/anomaly_model.pkl` and `backend/ml_models/anomaly_scaler.pkl`. The training script used is `backend/train_anomaly_model.py`.
+
+The severity and escalation engines still run their rule-based fallback in this repository — their training pipelines exist in `ml/pipelines/training_pipeline.py`, but have not yet been run against a populated historical dataset here.
+
+**Why this design:** a system that hard-fails or returns silent zeros when a model is stale, mid-retrain, or missing is worse than one with a documented, deterministic fallback. Making the fallback explicit and testable (see `backend/tests/unit/`), and then actually exercising the trained path for at least one engine, was the point.
+
+---
+
+## ⚙️ Key Design Decisions
+
+| Component | Choice | Rationale |
+|---|---|---|
+| Backend architecture | Hexagonal / DDD (domain, application, infrastructure layers) | Domain logic (clustering, scoring) has no dependency on FastAPI, SQLAlchemy, or any specific data source |
+| Database | PostgreSQL 16 + PostGIS | Native geospatial indexing and queries for event clustering and proximity search |
+| Task scheduling | Celery + RabbitMQ | Decouples scheduled ingestion from the request-serving API |
+| Orchestration | Apache Airflow | Separates long-running ETL/retraining DAGs from the always-on API and worker processes |
+| Map rendering | Leaflet, loaded via CDN at runtime | No paid map-tile API key required to run the dashboard |
+| ML fallback | Rule-based scoring when no trained model is present | Avoids a hard dependency on model artifacts that aren't checked into the repo |
+| Anomaly model training | Standalone script (`train_anomaly_model.py`) with its own minimal requirements file | Retraining shouldn't require installing the full app stack (Torch, spaCy, transformers) just to fit an Isolation Forest |
+| Monitoring | Prometheus + Grafana | Request-level metrics and a pre-built dashboard (`infrastructure/grafana/dashboards/overview.json`) rather than ad hoc logging |
+
+---
+
+## 🛠️ Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | FastAPI 0.115, SQLAlchemy 2.0 (async, `asyncpg`), Pydantic v2, Alembic |
+| Database | PostgreSQL 16, PostGIS (via GeoAlchemy2), Redis 7 |
+| Task queue | Celery 5.4, RabbitMQ (Kombu) |
+| Orchestration | Apache Airflow 2.10 |
+| ML / data science | XGBoost, scikit-learn, SHAP, HDBSCAN, statsmodels, pandas, numpy |
+| NLP | spaCy (`en_core_web_sm`), HuggingFace `transformers`, `sentence-transformers` |
+| Geospatial | GeoPandas, Shapely, pyproj |
+| Frontend | Next.js 15, React 18, TypeScript 5.6 |
+| Frontend state/data | Zustand, TanStack Query, Socket.IO client |
+| Frontend UI | Tailwind CSS, Radix UI primitives, Recharts, D3, Framer Motion, Leaflet (CDN) |
+| Auth | JWT (`python-jose`), `passlib`/bcrypt |
+| Monitoring | Prometheus client, Grafana, `structlog` (JSON logging) |
+| CI/CD | GitHub Actions — Ruff + mypy lint, pytest (backend), Jest (frontend), Docker build |
+
+---
+
+## 📁 Repository Structure
+
+```
+CrisisRadar/
+├── README.md
+├── Makefile
+├── docker-compose.yml
+├── .gitignore
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── airflow/
+│   ├── dags/
+│   │   ├── crisisradar_etl_pipeline.py
+│   │   └── crisisradar_ml_retraining.py
+│   └── plugins/
+│       └── airflow_utils.py
+├── backend/
+│   ├── Dockerfile
+│   ├── requirements.txt
+│   ├── requirements-training.txt
+│   ├── train_anomaly_model.py
+│   ├── ml_models/
+│   │   ├── anomaly_model.pkl
+│   │   └── anomaly_scaler.pkl
+│   ├── pyproject.toml
+│   ├── pytest.ini
+│   ├── alembic.ini
+│   ├── .env.example
+│   ├── alembic/
+│   │   ├── env.py
+│   │   └── versions/001_initial.py
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── core/                  # config, logging
+│   │   ├── domain/
+│   │   │   ├── entities/crisis_event.py
+│   │   │   ├── repositories/interfaces.py
+│   │   │   └── services/clustering_service.py
+│   │   ├── application/           # commands, queries, handlers
+│   │   ├── infrastructure/
+│   │   │   ├── database/          # models, repositories, session
+│   │   │   ├── external/clients/  # usgs, nasa_eonet, reliefweb
+│   │   │   └── messaging/         # alert_delivery, cache
+│   │   ├── ml/
+│   │   │   ├── models/            # severity, escalation, anomaly engines
+│   │   │   ├── features/feature_store.py
+│   │   │   └── pipelines/training_pipeline.py
+│   │   ├── nlp/processor.py
+│   │   ├── api/v1/endpoints/      # auth, events, stats, websocket
+│   │   ├── workers/                # celery_app, tasks
+│   │   └── monitoring/metrics.py
+│   └── tests/
+│       ├── unit/                  # 5 suites, 68 tests
+│       └── api/                   # 20 tests
+├── frontend/
+│   ├── Dockerfile
+│   ├── package.json
+│   ├── next.config.ts
+│   ├── tailwind.config.ts
+│   ├── src/
+│   │   ├── app/                   # layout.tsx, page.tsx, globals.css
+│   │   ├── components/
+│   │   │   ├── map/CrisisMap.tsx
+│   │   │   ├── events/            # EventFeed, EventDetailDrawer
+│   │   │   ├── charts/            # StatsOverview, TrendChart, MLModelDashboard, DataQualityDashboard
+│   │   │   ├── alerts/AlertCenter.tsx
+│   │   │   └── layout/            # Sidebar, TopNav, Providers
+│   │   ├── hooks/                 # useQueries, useWebSocket
+│   │   ├── services/api.ts
+│   │   ├── stores/index.ts
+│   │   └── types/index.ts
+│   └── tests/                     # EventFeed, api, stores — 57 tests
+├── infrastructure/
+│   ├── nginx/nginx.conf
+│   ├── prometheus/prometheus.yml
+│   └── grafana/
+│       ├── dashboards/overview.json
+│       └── provisioning/
+├── shared/
+│   └── constants/domain.py
+└── docs/
+    └── FILE_MANIFEST.md
+```
+
+*Excluded from version control:* `.venv/`, `node_modules/`, `__pycache__/`, `.pytest_cache/`, `backend/.env` (real secrets), `infrastructure/nginx/ssl/*.pem` (generated locally via `make generate-ssl`), and all `.pkl` files except the committed `backend/ml_models/*.pkl` trained anomaly model.
+
+---
+
+## 🚀 Local Setup
+
+**Prerequisites:** Docker & Docker Compose, Make, OpenSSL.
 
 ```bash
-git clone https://github.com/your-org/crisisradar.git
-cd crisisradar
+git clone https://github.com/yamini-nlp/CrisisRadar.git
+cd CrisisRadar
 
-# Copy and edit environment variables
 cp backend/.env.example backend/.env
-# Edit backend/.env — set MAPBOX_PUBLIC_TOKEN at minimum
-```
 
-### 2. One-Command Setup
-
-```bash
 make setup
+make build
+make up
+make migrate
 ```
 
-This will:
-1. Generate self-signed SSL certificates
-2. Build all Docker images
-3. Start all services
-4. Run database migrations
-
-### 3. Access the Platform
-
-| Service | URL | Credentials |
-|---------|-----|-------------|
-| Dashboard | http://localhost:3000 | — |
-| API Docs | http://localhost:8000/docs | — |
-| RabbitMQ | http://localhost:15672 | crisisradar / crisisradar_secret |
-| Grafana | http://localhost:3001 | admin / crisisradar_admin |
-| Airflow | http://localhost:8080 | admin / admin |
-| Prometheus | http://localhost:9090 | — |
-
-### 4. Login to Dashboard
-
-Default credentials (change in production):
-- **Username:** `admin` / **Password:** `crisisradar_admin`
-- **Username:** `analyst` / **Password:** `crisisradar_analyst`
-- **API Key:** `cr_demo_key_1234567890abcdef`
-
-### 5. Trigger Initial Data Ingestion
+Backend: `http://localhost:8000/docs` (OpenAPI) · Frontend: `http://localhost:3000`
 
 ```bash
+make test-backend
+make test-frontend
 make ingest-all
 ```
 
----
+### Retraining the anomaly model
 
-## Development
-
-### Backend Development
+`backend/train_anomaly_model.py` fetches recent USGS earthquake events and retrains the anomaly detector. It only needs the packages in `backend/requirements-training.txt`, not the full app stack — the app's Python 3.12 pin in `requirements.txt` is unrelated to this script and shouldn't be changed to accommodate it.
 
 ```bash
 cd backend
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-
-# Download spaCy model
-python -m spacy download en_core_web_sm
-
-# Set environment variables
-cp .env.example .env
-# Edit .env
-
-# Run with auto-reload
-uvicorn app.main:app --reload --port 8000
-```
-
-### Frontend Development
-
-```bash
-cd frontend
-npm install
-npm run dev     # http://localhost:3000
-```
-
-### Running Tests
-
-```bash
-# Backend unit tests (no DB required)
-cd backend
-pytest tests/unit/ -v
-
-# Backend API tests
-pytest tests/api/ -v
-
-# All backend tests with coverage
-pytest tests/ --cov=app --cov-report=html
-
-# Frontend tests
-cd frontend
-npm test
-```
-
-### Database Migrations
-
-```bash
-# Apply all pending migrations
-make migrate
-
-# Create a new migration
-make migrate-create NAME=add_new_feature
-
-# Rollback last migration
-make migrate-rollback
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-training.txt
+python train_anomaly_model.py
 ```
 
 ---
 
-## Project Structure
+## 🔒 Security
 
-```
-crisisradar/
-├── backend/                          # FastAPI backend
-│   ├── app/
-│   │   ├── api/v1/endpoints/         # REST API endpoints
-│   │   │   ├── auth.py               # JWT authentication
-│   │   │   ├── events.py             # Crisis events CRUD
-│   │   │   ├── stats.py              # Stats, clusters, anomalies, alerts
-│   │   │   └── websocket.py          # WebSocket streaming
-│   │   ├── core/
-│   │   │   ├── config.py             # Pydantic settings
-│   │   │   └── logging.py            # Structured logging
-│   │   ├── domain/
-│   │   │   ├── entities/             # Domain entities (CrisisEvent, etc.)
-│   │   │   ├── repositories/         # Repository interfaces
-│   │   │   └── services/             # Domain services (clustering)
-│   │   ├── infrastructure/
-│   │   │   ├── database/
-│   │   │   │   ├── models/           # SQLAlchemy ORM models
-│   │   │   │   ├── repositories/     # Concrete repository implementations
-│   │   │   │   └── session.py        # Async session management
-│   │   │   └── external/clients/     # USGS, NASA, ReliefWeb clients
-│   │   ├── ml/models/                # ML engines
-│   │   │   ├── severity_engine.py    # Severity scoring (XGBoost)
-│   │   │   ├── escalation_engine.py  # Escalation forecasting
-│   │   │   └── anomaly_engine.py     # Isolation Forest anomaly detection
-│   │   ├── nlp/processor.py          # NLP pipeline
-│   │   └── workers/
-│   │       ├── celery_app.py         # Celery configuration + beat schedule
-│   │       └── tasks.py              # Ingestion and ML worker tasks
-│   ├── alembic/                      # Database migrations
-│   ├── tests/
-│   │   ├── unit/                     # Unit tests
-│   │   ├── integration/              # Integration tests
-│   │   └── api/                      # API endpoint tests
-│   ├── requirements.txt
-│   └── Dockerfile
-│
-├── frontend/                         # Next.js 15 frontend
-│   └── src/
-│       ├── app/                      # Next.js App Router
-│       ├── components/
-│       │   ├── map/                  # Mapbox GL crisis map
-│       │   ├── events/               # Event feed & detail drawer
-│       │   ├── charts/               # Recharts trend analysis
-│       │   ├── alerts/               # Alert center
-│       │   └── layout/               # TopNav, Providers
-│       ├── hooks/                    # React Query + WebSocket hooks
-│       ├── services/api.ts           # Axios API client
-│       ├── stores/index.ts           # Zustand state stores
-│       └── types/index.ts            # TypeScript types
-│
-├── airflow/dags/                     # Airflow orchestration DAGs
-│   ├── crisisradar_etl_pipeline.py   # Main ETL DAG (every 15 min)
-│   └── crisisradar_ml_retraining.py  # ML retraining DAG (monthly)
-│
-├── infrastructure/
-│   ├── docker/postgres-init.sql      # DB init with PostGIS extensions
-│   ├── nginx/nginx.conf              # Reverse proxy + SSL termination
-│   ├── prometheus/prometheus.yml     # Metrics collection config
-│   └── grafana/                      # Dashboard provisioning
-│
-├── docker-compose.yml                # Full infrastructure stack
-├── Makefile                          # Developer workflow automation
-└── README.md
-```
+- `backend/.env` is excluded from version control; only `.env.example` (no real values) is committed.
+- `infrastructure/nginx/ssl/*.pem` are generated locally via `make generate-ssl` and are not committed.
+- JWT-based auth with `passlib`/bcrypt password hashing.
+- Security headers (`X-Content-Type-Options`, `X-Frame-Options`, CSP-adjacent headers) applied via FastAPI middleware in `main.py`.
+- CORS restricted to an explicit `ALLOWED_ORIGINS` list, not a wildcard.
 
 ---
 
-## API Reference
+## ⚠️ Limitations
 
-### Authentication
-
-```bash
-# Get JWT token
-curl -X POST http://localhost:8000/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username": "admin", "password": "crisisradar_admin"}'
-
-# Use token
-curl http://localhost:8000/api/v1/events \
-  -H "Authorization: Bearer <token>"
-
-# Or use API key
-curl http://localhost:8000/api/v1/events \
-  -H "X-API-Key: cr_demo_key_1234567890abcdef"
-```
-
-### Key Endpoints
-
-```
-GET  /api/v1/events                  List events (paginated, filterable)
-GET  /api/v1/events/{id}             Event detail with full ML outputs
-GET  /api/v1/events/{id}/predictions Escalation prediction with SHAP
-GET  /api/v1/events/{id}/similar     Similar historical events
-GET  /api/v1/stats                   Global platform statistics
-GET  /api/v1/stats/trends            Temporal trend analysis
-GET  /api/v1/clusters                Geospatial clusters
-GET  /api/v1/anomalies               Detected anomalies
-GET  /api/v1/alerts                  Alert history
-POST /api/v1/alerts/rules            Create alert rule
-GET  /api/v1/models                  ML model registry
-GET  /api/v1/quality                 Data quality metrics
-WS   /ws/events                      Real-time WebSocket stream
-```
-
-### WebSocket Protocol
-
-```javascript
-const ws = new WebSocket('ws://localhost:8000/ws/events');
-
-// Messages received:
-// { type: "initial_state", events: [...] }
-// { type: "new_event", event: {...} }
-// { type: "severity_update", event_id: "...", severity: {...} }
-// { type: "alert", alert: {...} }
-// { type: "heartbeat", timestamp: "..." }
-
-// Messages you can send:
-ws.send(JSON.stringify({ type: "ping" }));
-ws.send(JSON.stringify({ type: "request_refresh" }));
-```
+- **The anomaly engine has a trained model** (`backend/ml_models/anomaly_model.pkl`), fit on 3,000 historical USGS earthquake events (M4.0+, trailing 365 days). **Severity and escalation engines still ship fallback-only** in this repository — their training pipelines exist in `ml/pipelines/training_pipeline.py` but haven't been run against a populated historical dataset here.
+- **Not deployed.** The Docker Compose stack runs 12 services (Postgres+PostGIS, Redis, RabbitMQ, Celery worker + beat, Airflow db/webserver/scheduler, Prometheus, Grafana, backend, frontend) — beyond what free-tier hosting supports as a single deployment. See the architecture diagram above for the intended production topology.
+- **CI does not deploy anywhere real.** The `deploy-staging` and `deploy-production` jobs in `.github/workflows/ci.yml` are placeholders (they log an intended action) rather than live deployment steps.
+- **Alert delivery (`alert_delivery.py`) and SMTP/Slack integration require external credentials** (SMTP host, Slack webhook) that are not provided and have not been exercised end-to-end.
+- **Twitter/X is defined as an ingestion source in the data model (`IngestionSource.TWITTER`) but has no corresponding client implementation** — only USGS, NASA EONET, and ReliefWeb are live.
 
 ---
 
-## Environment Variables
+## 🔭 Future Work
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `SECRET_KEY` | JWT signing secret (min 32 chars) | Required |
-| `DATABASE_URL` | PostgreSQL connection string | Required |
-| `REDIS_URL` | Redis connection string | Required |
-| `RABBITMQ_URL` | RabbitMQ AMQP URL | Required |
-| `MAPBOX_PUBLIC_TOKEN` | Mapbox GL token for maps | Optional |
-| `USGS_API_URL` | USGS FDSN endpoint | `https://earthquake.usgs.gov/fdsnws/event/1` |
-| `NASA_EONET_API_URL` | NASA EONET endpoint | `https://eonet.gsfc.nasa.gov/api/v3` |
-| `RELIEFWEB_API_URL` | ReliefWeb endpoint | `https://api.reliefweb.int/v1` |
-| `INGESTION_INTERVAL_SECONDS` | Polling interval | `900` |
-| `ALLOWED_ORIGINS` | CORS origins (comma-sep) | `http://localhost:3000` |
-| `LOG_LEVEL` | Logging level | `INFO` |
-| `ML_MODEL_DIR` | Path for ML model artifacts | `/app/ml/models` |
+- Run the severity and escalation training pipelines against a real historical dataset and commit versioned model artifacts, matching what's now done for the anomaly engine.
+- Replace the placeholder deploy jobs in CI with an actual staging/production deployment target.
+- Add an evaluation harness for the ML engines analogous to schema-conformance testing — e.g., backtesting severity/escalation scores against known historical outcomes.
+- Implement a real ingestion client for at least one additional source (e.g., GDACS) to validate the `IngestionSource` abstraction beyond the three currently wired in.
 
 ---
 
-## Technology Decisions
+<div align="center">
 
-### Why FastAPI?
-Async-first, automatic OpenAPI generation, Pydantic validation, and best-in-class performance for Python web services.
+Built by Yamini G
 
-### Why PostGIS?
-Native spatial data types, GiST indexes for geographic queries, ST_DWithin for radius search, and seamless integration with SQLAlchemy via GeoAlchemy2.
-
-### Why Celery + RabbitMQ?
-Reliable task queue with durable messaging, retry logic, priority queues per domain (ingestion, ML, alerts), and dead-letter handling.
-
-### Why XGBoost + SHAP?
-Interpretable ML critical for humanitarian intelligence — every prediction includes SHAP-attributed contributing factors so analysts understand model reasoning.
-
-### Why Isolation Forest?
-Unsupervised anomaly detection requires no labeled data, scales to streaming use cases, and provides anomaly scores for ranking outliers.
-
----
-
-## Production Checklist
-
-- [ ] Replace all default passwords in `.env`
-- [ ] Generate production SSL certificates (not self-signed)
-- [ ] Set `ENVIRONMENT=production` and `DEBUG=false`
-- [ ] Configure SMTP for alert email delivery
-- [ ] Set `SLACK_WEBHOOK_URL` for Slack alerts
-- [ ] Replace `MAPBOX_PUBLIC_TOKEN` with production token
-- [ ] Set `ALLOWED_ORIGINS` to your production domain
-- [ ] Configure external PostgreSQL with read replicas
-- [ ] Enable database connection pooling (PgBouncer)
-- [ ] Configure Celery worker autoscaling
-- [ ] Set up log aggregation (Datadog, ELK, etc.)
-- [ ] Configure Prometheus alerting rules
-- [ ] Enable database partitioning for events table
-- [ ] Review and tune rate limiting thresholds
-- [ ] Enable RBAC with proper role definitions
-
----
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/your-feature`
-3. Commit changes: `git commit -m 'feat: add your feature'`
-4. Push: `git push origin feature/your-feature`
-5. Open a Pull Request
-
-All PRs must pass CI (lint + tests) before review.
-
----
-
-## License
-
-MIT License — see [LICENSE](LICENSE) for details.
-
----
-
-*Built with care for crisis responders and humanitarian analysts worldwide.*
+</div>

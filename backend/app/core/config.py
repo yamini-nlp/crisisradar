@@ -50,7 +50,7 @@ class Settings(BaseSettings):
 
     SLACK_WEBHOOK_URL: str | None = None
 
-    ALLOWED_ORIGINS: list[str] = ["http://localhost:3000"]
+    ALLOWED_ORIGINS: str = ["http://localhost:3000"]
     RATE_LIMIT_REQUESTS: int = 100
     RATE_LIMIT_PERIOD_SECONDS: int = 60
 

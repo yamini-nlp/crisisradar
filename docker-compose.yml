@@ -13,8 +13,8 @@ x-common-env: &common-env
   USGS_API_URL: https://earthquake.usgs.gov/fdsnws/event/1
   NASA_EONET_API_URL: https://eonet.gsfc.nasa.gov/api/v3
   RELIEFWEB_API_URL: https://api.reliefweb.int/v1
-  ALLOWED_ORIGINS: ""
-
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
+  
 services:
   postgres:
     image: imresamu/postgis:16-3.4

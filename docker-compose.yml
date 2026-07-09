@@ -1,5 +1,3 @@
-version: "3.9"
-
 x-common-env: &common-env
   DATABASE_URL: postgresql://crisisradar:crisisradar_secret@postgres:5432/crisisradar
   REDIS_URL: redis://redis:6379/0
@@ -14,7 +12,7 @@ x-common-env: &common-env
   NASA_EONET_API_URL: https://eonet.gsfc.nasa.gov/api/v3
   RELIEFWEB_API_URL: https://api.reliefweb.int/v1
   ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000}
-  
+
 services:
   postgres:
     image: imresamu/postgis:16-3.4
@@ -103,6 +101,8 @@ services:
       timeout: 15s
       retries: 10
       start_period: 120s
+    networks:
+      - cr_network
 
   celery_worker:
     build:

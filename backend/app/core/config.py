@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import AmqpDsn, PostgresDsn, RedisDsn, field_validator
+from pydantic import AmqpDsn, PostgresDsn, RedisDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -50,7 +50,7 @@ class Settings(BaseSettings):
 
     SLACK_WEBHOOK_URL: str | None = None
 
-    ALLOWED_ORIGINS: str = ["http://localhost:3000"]
+    ALLOWED_ORIGINS: str = "http://localhost:3000"
     RATE_LIMIT_REQUESTS: int = 100
     RATE_LIMIT_PERIOD_SECONDS: int = 60
 
@@ -65,12 +65,11 @@ class Settings(BaseSettings):
     WEBSOCKET_HEARTBEAT_INTERVAL: int = 30
     MAX_WEBSOCKET_CONNECTIONS: int = 1000
 
-    @field_validator("ALLOWED_ORIGINS", mode="before")
-    @classmethod
-    def parse_cors_origins(cls, v):
-        if isinstance(v, str):
-            return [origin.strip() for origin in v.split(",")]
-        return v
+    @property
+    def allowed_origins_list(self) -> list[str]:
+        if not self.ALLOWED_ORIGINS.strip():
+            return []
+        return [origin.strip() for origin in self.ALLOWED_ORIGINS.split(",") if origin.strip()]
 
 
 @lru_cache

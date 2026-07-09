@@ -13,7 +13,6 @@
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?style=flat-square&logo=next.js&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20PostGIS-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 ![Airflow](https://img.shields.io/badge/Airflow-2.10-017CEE?style=flat-square&logo=apacheairflow&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-lightgrey?style=flat-square)
 
 ---
 
@@ -45,7 +44,7 @@ Three clients (`usgs_client.py`, `nasa_eonet_client.py`, `reliefweb_client.py`) 
 **ML Scoring**
 Three independent engines process each event:
 - **Severity Scoring** — an 18-feature vector (normalized magnitude, population-density priors by event type, historical risk baselines, high-risk-region flags, cyclical time-of-day/month encoding, casualty/displacement/affected-area figures, and interaction terms) feeds either a trained gradient-boosted model or a documented rule-based fallback (see [ML Model Lifecycle](#-ml-model-lifecycle-trained-vs-fallback-scoring)).
-- **Escalation Forecasting** — estimates a 7-day escalation probability from the same feature family.
+- **Escalation Forecasting** — estimates a 7-day escalation probability from the same feature family, with SHAP-based feature attribution.
 - **Anomaly Detection** — an Isolation Forest, trained on 3,000 historical USGS earthquake events via `train_on_historical` (see below).
 
 **Geospatial Clustering**
@@ -130,7 +129,7 @@ The severity and escalation engines still run their rule-based fallback in this 
 
 | Component | Choice | Rationale |
 |---|---|---|
-| Backend architecture | Hexagonal / DDD (domain, application, infrastructure layers) | Domain logic (clustering, scoring) has no dependency on FastAPI, SQLAlchemy, or any specific data source |
+| Backend architecture | Hexagonal / DDD (domain, infrastructure layers) | Domain logic (clustering, scoring) has no dependency on FastAPI, SQLAlchemy, or any specific data source |
 | Database | PostgreSQL 16 + PostGIS | Native geospatial indexing and queries for event clustering and proximity search |
 | Task scheduling | Celery + RabbitMQ | Decouples scheduled ingestion from the request-serving API |
 | Orchestration | Apache Airflow | Separates long-running ETL/retraining DAGs from the always-on API and worker processes |
@@ -155,7 +154,7 @@ The severity and escalation engines still run their rule-based fallback in this 
 | Frontend | Next.js 15, React 18, TypeScript 5.6 |
 | Frontend state/data | Zustand, TanStack Query, Socket.IO client |
 | Frontend UI | Tailwind CSS, Radix UI primitives, Recharts, D3, Framer Motion, Leaflet (CDN) |
-| Auth | JWT (`python-jose`), `passlib`/bcrypt |
+| Auth | JWT (`python-jose`), `bcrypt` password hashing |
 | Monitoring | Prometheus client, Grafana, `structlog` (JSON logging) |
 | CI/CD | GitHub Actions — Ruff + mypy lint, pytest (backend), Jest (frontend), Docker build |
 
@@ -200,7 +199,6 @@ CrisisRadar/
 │   │   │   ├── entities/crisis_event.py
 │   │   │   ├── repositories/interfaces.py
 │   │   │   └── services/clustering_service.py
-│   │   ├── application/           # commands, queries, handlers
 │   │   ├── infrastructure/
 │   │   │   ├── database/          # models, repositories, session
 │   │   │   ├── external/clients/  # usgs, nasa_eonet, reliefweb
@@ -214,7 +212,7 @@ CrisisRadar/
 │   │   ├── workers/                # celery_app, tasks
 │   │   └── monitoring/metrics.py
 │   └── tests/
-│       ├── unit/                  # 5 suites, 68 tests
+│       ├── unit/                  # 5 suites, 86 tests
 │       └── api/                   # 20 tests
 ├── frontend/
 │   ├── Dockerfile
@@ -235,6 +233,7 @@ CrisisRadar/
 │   │   └── types/index.ts
 │   └── tests/                     # EventFeed, api, stores — 57 tests
 ├── infrastructure/
+│   ├── docker/postgres-init.sql
 │   ├── nginx/nginx.conf
 │   ├── prometheus/prometheus.yml
 │   └── grafana/
@@ -246,7 +245,9 @@ CrisisRadar/
     └── FILE_MANIFEST.md
 ```
 
-*Excluded from version control:* `.venv/`, `node_modules/`, `__pycache__/`, `.pytest_cache/`, `backend/.env` (real secrets), `infrastructure/nginx/ssl/*.pem` (generated locally via `make generate-ssl`), and all `.pkl` files except the committed `backend/ml_models/*.pkl` trained anomaly model.
+*Excluded from version control:* `.venv/`, `node_modules/`, `__pycache__/`, `.pytest_cache/`, `.ruff_cache/`, `frontend/coverage/`, `backend/.env` (real secrets), `infrastructure/nginx/ssl/*.pem` (generated locally via `make generate-ssl`), and all `.pkl` files except the committed `backend/ml_models/*.pkl` trained anomaly model.
+
+*Not shown above:* `backend/app/application/` (commands/handlers/queries) exists as scaffolding for a future CQRS layer but currently contains only empty `__init__.py` files — see [Limitations](#-Limitations). Standard tooling/config files (`.eslintrc.json`, `tsconfig.json`, `postcss.config.js`, `package-lock.json`, `.gitattributes`) are omitted from this tree for brevity.
 
 ---
 
@@ -292,7 +293,7 @@ python train_anomaly_model.py
 
 - `backend/.env` is excluded from version control; only `.env.example` (no real values) is committed.
 - `infrastructure/nginx/ssl/*.pem` are generated locally via `make generate-ssl` and are not committed.
-- JWT-based auth with `passlib`/bcrypt password hashing.
+- JWT-based auth with `bcrypt` password hashing.
 - Security headers (`X-Content-Type-Options`, `X-Frame-Options`, CSP-adjacent headers) applied via FastAPI middleware in `main.py`.
 - CORS restricted to an explicit `ALLOWED_ORIGINS` list, not a wildcard.
 
@@ -301,6 +302,8 @@ python train_anomaly_model.py
 ## ⚠️ Limitations
 
 - **The anomaly engine has a trained model** (`backend/ml_models/anomaly_model.pkl`), fit on 3,000 historical USGS earthquake events (M4.0+, trailing 365 days). **Severity and escalation engines still ship fallback-only** in this repository — their training pipelines exist in `ml/pipelines/training_pipeline.py` but haven't been run against a populated historical dataset here.
+- **`backend/app/application/` (commands/handlers/queries) is empty scaffolding.** The directories exist with `__init__.py` stubs but no implemented commands, queries, or handlers — the app currently doesn't route through a CQRS layer despite the folder structure suggesting one.
+- **`backend/tests/integration/` is empty.** The directory and its `__init__.py` exist but no integration tests have been written yet; current test coverage is unit tests (`backend/tests/unit/`) and API tests (`backend/tests/api/`) only.
 - **Not deployed.** The Docker Compose stack runs 12 services (Postgres+PostGIS, Redis, RabbitMQ, Celery worker + beat, Airflow db/webserver/scheduler, Prometheus, Grafana, backend, frontend) — beyond what free-tier hosting supports as a single deployment. See the architecture diagram above for the intended production topology.
 - **CI does not deploy anywhere real.** The `deploy-staging` and `deploy-production` jobs in `.github/workflows/ci.yml` are placeholders (they log an intended action) rather than live deployment steps.
 - **Alert delivery (`alert_delivery.py`) and SMTP/Slack integration require external credentials** (SMTP host, Slack webhook) that are not provided and have not been exercised end-to-end.
@@ -311,6 +314,8 @@ python train_anomaly_model.py
 ## 🔭 Future Work
 
 - Run the severity and escalation training pipelines against a real historical dataset and commit versioned model artifacts, matching what's now done for the anomaly engine.
+- Implement the CQRS `application/` layer (commands, queries, handlers) or remove the scaffolding if the pattern isn't going to be used.
+- Add integration tests to `backend/tests/integration/`, which currently has none.
 - Replace the placeholder deploy jobs in CI with an actual staging/production deployment target.
 - Add an evaluation harness for the ML engines analogous to schema-conformance testing — e.g., backtesting severity/escalation scores against known historical outcomes.
 - Implement a real ingestion client for at least one additional source (e.g., GDACS) to validate the `IngestionSource` abstraction beyond the three currently wired in.

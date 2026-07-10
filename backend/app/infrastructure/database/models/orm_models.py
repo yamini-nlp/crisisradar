@@ -341,4 +341,3 @@ class IngestionJobModel(Base):
     completed_at = Column(DateTime(timezone=True), nullable=True)
     duration_seconds = Column(Float, nullable=True)
     extra_metadata = Column("metadata", JSONB, default=dict)
-    

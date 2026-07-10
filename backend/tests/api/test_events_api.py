@@ -7,6 +7,8 @@ from datetime import datetime
 
 from app.main import app
 
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
 
 @pytest.fixture
 def auth_token():

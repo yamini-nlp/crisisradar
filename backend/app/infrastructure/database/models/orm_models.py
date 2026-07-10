@@ -317,7 +317,7 @@ class AuditLogModel(Base):
     user_id = Column(String(255), nullable=True)
     ip_address = Column(String(50), nullable=True)
     changes = Column(JSONB, default=dict)
-    metadata = Column(JSONB, default=dict)
+    extra_metadata = Column("metadata", JSONB, default=dict)
     timestamp = Column(DateTime(timezone=True), nullable=False, default=func.now())
 
 
@@ -340,4 +340,4 @@ class IngestionJobModel(Base):
     started_at = Column(DateTime(timezone=True), nullable=False, default=func.now())
     completed_at = Column(DateTime(timezone=True), nullable=True)
     duration_seconds = Column(Float, nullable=True)
-    metadata = Column(JSONB, default=dict)
+    extra_metadata = Column("metadata", JSONB, default=dict)

@@ -2,9 +2,7 @@
 
 **Real-time global disaster data platform** — aggregates live crisis events, applies ML-based severity/escalation/anomaly scoring with a rule-based fallback path, and serves the result through a FastAPI backend and Next.js dashboard, built as a domain-driven, multi-service system across ingestion, ML, and orchestration layers.
 
-**Demo video:** [add link here — see "Recording a Demo Video" below]
-
-**Live Demo:** Not deployed. The stack requires 12 concurrent services (Postgres+PostGIS, Redis, RabbitMQ, Celery, Airflow, Prometheus, Grafana, backend, frontend) — see [Local Setup](#-local-setup) to run it with Docker Compose, and [Limitations](#-Limitations) for why it isn't hosted live.
+**Live Demo:** Not deployed — the stack runs 12 services (Postgres+PostGIS, Redis, RabbitMQ, Celery, Airflow, Prometheus, Grafana, backend, frontend). See [Local Setup](#-local-setup) to run it locally via Docker Compose.
 
 **Repository:** https://github.com/yamini-nlp/CrisisRadar
 

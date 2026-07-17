@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from starlette.datastructures import MutableHeaders
 
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.events import router as events_router
@@ -74,31 +75,68 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
-@app.middleware("http")
-async def metrics_middleware(request: Request, call_next):
-    start = time.perf_counter()
-    response: Response = await call_next(request)
-    elapsed = time.perf_counter() - start
-    endpoint = request.url.path
-    REQUEST_COUNT.labels(
-        method=request.method,
-        endpoint=endpoint,
-        status_code=str(response.status_code),
-    ).inc()
-    REQUEST_LATENCY.labels(method=request.method, endpoint=endpoint).observe(elapsed)
-    response.headers["X-Response-Time"] = f"{elapsed:.4f}s"
-    response.headers["X-API-Version"] = settings.APP_VERSION
-    return response
+class MetricsMiddleware:
+    """Pure ASGI middleware (no BaseHTTPMiddleware task-group wrapping)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        start = time.perf_counter()
+        status_holder: dict[str, int] = {}
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                status_holder["status_code"] = message["status"]
+                elapsed = time.perf_counter() - start
+                headers = MutableHeaders(scope=message)
+                headers["X-Response-Time"] = f"{elapsed:.4f}s"
+                headers["X-API-Version"] = settings.APP_VERSION
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+        elapsed = time.perf_counter() - start
+        endpoint = scope["path"]
+        method = scope["method"]
+        status_code = status_holder.get("status_code", 500)
+        REQUEST_COUNT.labels(
+            method=method,
+            endpoint=endpoint,
+            status_code=str(status_code),
+        ).inc()
+        REQUEST_LATENCY.labels(method=method, endpoint=endpoint).observe(elapsed)
 
 
-@app.middleware("http")
-async def security_headers_middleware(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["X-XSS-Protection"] = "1; mode=block"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    return response
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware (no BaseHTTPMiddleware task-group wrapping)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-Frame-Options"] = "DENY"
+                headers["X-XSS-Protection"] = "1; mode=block"
+                headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
+app.add_middleware(MetricsMiddleware)
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 API_V1_PREFIX = "/api/v1"

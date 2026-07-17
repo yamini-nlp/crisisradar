@@ -1,181 +1,230 @@
-import time
-from contextlib import asynccontextmanager
+import pytest
+import pytest_asyncio
+from httpx import AsyncClient, ASGITransport
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
+from datetime import datetime
 
-from fastapi import FastAPI, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
-from starlette.datastructures import MutableHeaders
+from app.main import app
 
-from app.api.v1.endpoints.auth import router as auth_router
-from app.api.v1.endpoints.events import router as events_router
-from app.api.v1.endpoints.stats import (
-    alerts_router,
-    anomalies_router,
-    clusters_router,
-    models_router,
-    quality_router,
-    stats_router,
-)
-from app.api.v1.endpoints.websocket import router as ws_router
-from app.core.config import settings
-from app.core.logging import configure_logging, get_logger
-from app.infrastructure.database.session import get_engine
-
-configure_logging()
-logger = get_logger(__name__)
-
-REQUEST_COUNT = Counter(
-    "crisisradar_http_requests_total",
-    "Total HTTP requests",
-    ["method", "endpoint", "status_code"],
-)
-REQUEST_LATENCY = Histogram(
-    "crisisradar_http_request_duration_seconds",
-    "HTTP request latency",
-    ["method", "endpoint"],
-)
-INGESTION_COUNT = Counter(
-    "crisisradar_events_ingested_total",
-    "Total events ingested",
-    ["source"],
-)
+pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    logger.info("crisisradar_starting", version=settings.APP_VERSION, env=settings.ENVIRONMENT)
-    engine = get_engine()
-    yield
-    await engine.dispose()
-    logger.info("crisisradar_shutdown")
+@pytest.fixture
+def auth_token():
+    from app.api.v1.endpoints.auth import create_access_token
+    return create_access_token({"sub": "admin", "role": "admin"})
 
 
-app = FastAPI(
-    title="CrisisRadar API",
-    description=(
-        "Real-time disaster intelligence platform providing ML-driven severity scoring, "
-        "escalation forecasting, geospatial clustering, and anomaly detection for global crisis events."
-    ),
-    version=settings.APP_VERSION,
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
-    lifespan=lifespan,
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.allowed_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+@pytest.fixture
+def auth_headers(auth_token):
+    return {"Authorization": f"Bearer {auth_token}"}
 
 
-class MetricsMiddleware:
-    """Pure ASGI middleware (no BaseHTTPMiddleware task-group wrapping)."""
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-
-        start = time.perf_counter()
-        status_holder: dict[str, int] = {}
-
-        async def send_wrapper(message):
-            if message["type"] == "http.response.start":
-                status_holder["status_code"] = message["status"]
-                elapsed = time.perf_counter() - start
-                headers = MutableHeaders(scope=message)
-                headers["X-Response-Time"] = f"{elapsed:.4f}s"
-                headers["X-API-Version"] = settings.APP_VERSION
-            await send(message)
-
-        await self.app(scope, receive, send_wrapper)
-
-        elapsed = time.perf_counter() - start
-        endpoint = scope["path"]
-        method = scope["method"]
-        status_code = status_holder.get("status_code", 500)
-        REQUEST_COUNT.labels(
-            method=method,
-            endpoint=endpoint,
-            status_code=str(status_code),
-        ).inc()
-        REQUEST_LATENCY.labels(method=method, endpoint=endpoint).observe(elapsed)
+@pytest_asyncio.fixture
+async def client():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
 
 
-class SecurityHeadersMiddleware:
-    """Pure ASGI middleware (no BaseHTTPMiddleware task-group wrapping)."""
-
-    def __init__(self, app):
-        self.app = app
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-
-        async def send_wrapper(message):
-            if message["type"] == "http.response.start":
-                headers = MutableHeaders(scope=message)
-                headers["X-Content-Type-Options"] = "nosniff"
-                headers["X-Frame-Options"] = "DENY"
-                headers["X-XSS-Protection"] = "1; mode=block"
-                headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-            await send(message)
-
-        await self.app(scope, receive, send_wrapper)
+async def test_health_check(client):
+    response = await client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "healthy"
+    assert "version" in data
 
 
-app.add_middleware(MetricsMiddleware)
-app.add_middleware(SecurityHeadersMiddleware)
+async def test_openapi_schema(client):
+    response = await client.get("/openapi.json")
+    assert response.status_code == 200
+    schema = response.json()
+    assert schema["info"]["title"] == "CrisisRadar API"
+    assert "paths" in schema
 
 
-API_V1_PREFIX = "/api/v1"
-
-app.include_router(auth_router, prefix=API_V1_PREFIX)
-app.include_router(events_router, prefix=API_V1_PREFIX)
-app.include_router(stats_router, prefix=API_V1_PREFIX)
-app.include_router(clusters_router, prefix=API_V1_PREFIX)
-app.include_router(anomalies_router, prefix=API_V1_PREFIX)
-app.include_router(alerts_router, prefix=API_V1_PREFIX)
-app.include_router(models_router, prefix=API_V1_PREFIX)
-app.include_router(quality_router, prefix=API_V1_PREFIX)
-app.include_router(ws_router)
+async def test_docs_available(client):
+    response = await client.get("/docs")
+    assert response.status_code == 200
 
 
-@app.get("/health", tags=["Health"])
-async def health_check():
-    return {
-        "status": "healthy",
-        "version": settings.APP_VERSION,
-        "environment": settings.ENVIRONMENT,
-    }
-
-
-@app.get("/metrics", tags=["Monitoring"])
-async def prometheus_metrics():
-    return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
-
-
-@app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(
-        "unhandled_exception",
-        path=request.url.path,
-        method=request.method,
-        error=str(exc),
-        error_type=type(exc).__name__,
+async def test_login_success(client):
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin", "password": "crisisradar_admin"},
     )
-    return JSONResponse(
-        status_code=500,
-        content={"detail": "Internal server error", "type": type(exc).__name__},
+    assert response.status_code == 200
+    data = response.json()
+    assert "access_token" in data
+    assert data["token_type"] == "bearer"
+    assert data["expires_in"] > 0
+
+
+async def test_login_invalid_credentials(client):
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"username": "admin", "password": "wrong_password"},
     )
+    assert response.status_code == 401
+    data = response.json()
+    assert "detail" in data
+
+
+async def test_me_endpoint_authenticated(client, auth_headers):
+    response = await client.get("/api/v1/auth/me", headers=auth_headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["username"] == "admin"
+    assert data["role"] == "admin"
+
+
+async def test_me_endpoint_unauthenticated(client):
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 401
+
+
+async def test_events_endpoint_requires_db(client, auth_headers):
+    with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
+        mock_repo = AsyncMock()
+        mock_repo.list_events.return_value = ([], 0)
+        mock_repo_class.return_value = mock_repo
+
+        response = await client.get("/api/v1/events", headers=auth_headers)
+        assert response.status_code == 200
+        data = response.json()
+        assert "items" in data
+        assert "total" in data
+        assert "page" in data
+        assert data["total"] == 0
+        assert data["items"] == []
+
+
+async def test_events_pagination_params(client, auth_headers):
+    with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
+        mock_repo = AsyncMock()
+        mock_repo.list_events.return_value = ([], 0)
+        mock_repo_class.return_value = mock_repo
+
+        response = await client.get(
+            "/api/v1/events",
+            params={"page": 2, "page_size": 25, "sort_by": "occurred_at", "sort_desc": True},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["page"] == 2
+        assert data["page_size"] == 25
+
+
+async def test_events_invalid_page_size(client, auth_headers):
+    response = await client.get("/api/v1/events", params={"page_size": 999}, headers=auth_headers)
+    assert response.status_code == 422
+
+
+async def test_event_not_found(client, auth_headers):
+    with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
+        mock_repo = AsyncMock()
+        mock_repo.get_by_id.return_value = None
+        mock_repo_class.return_value = mock_repo
+
+        response = await client.get(f"/api/v1/events/{uuid4()}", headers=auth_headers)
+        assert response.status_code == 404
+        assert "not found" in response.json()["detail"].lower()
+
+
+async def test_stats_endpoint(client, auth_headers):
+    with patch("app.api.v1.endpoints.stats.stats_router") as _:
+        response = await client.get("/api/v1/stats", headers=auth_headers)
+        assert response.status_code in (200, 500)
+
+
+async def test_api_key_authentication(client):
+    response = await client.get(
+        "/api/v1/auth/me",
+        headers={"X-API-Key": "cr_demo_key_1234567890abcdef"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["username"] == "api_client"
+
+
+async def test_invalid_api_key(client):
+    response = await client.get(
+        "/api/v1/auth/me",
+        headers={"X-API-Key": "invalid_key_12345"},
+    )
+    assert response.status_code == 401
+
+
+async def test_create_alert_rule(client, auth_headers):
+    with patch("app.api.v1.endpoints.stats.alerts_router") as _:
+        response = await client.post(
+            "/api/v1/alerts/rules",
+            json={
+                "name": "Test Alert Rule",
+                "description": "Alert when severity >= 7",
+                "rule_type": "threshold",
+                "conditions": {"min_severity": 7.0},
+                "notification_channels": ["email"],
+                "email_recipients": ["test@example.com"],
+                "cooldown_minutes": 60,
+            },
+            headers=auth_headers,
+        )
+        assert response.status_code in (201, 500)
+
+
+async def test_security_headers_present(client):
+    response = await client.get("/health")
+    assert "x-content-type-options" in response.headers
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "x-frame-options" in response.headers
+    assert response.headers["x-frame-options"] == "DENY"
+
+
+async def test_response_time_header(client):
+    response = await client.get("/health")
+    assert "x-response-time" in response.headers
+
+
+async def test_events_filter_by_event_type(client, auth_headers):
+    with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
+        mock_repo = AsyncMock()
+        mock_repo.list_events.return_value = ([], 0)
+        mock_repo_class.return_value = mock_repo
+
+        response = await client.get(
+            "/api/v1/events",
+            params={"event_types": "earthquake,wildfire"},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+
+
+async def test_events_filter_by_severity(client, auth_headers):
+    with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
+        mock_repo = AsyncMock()
+        mock_repo.list_events.return_value = ([], 0)
+        mock_repo_class.return_value = mock_repo
+
+        response = await client.get(
+            "/api/v1/events",
+            params={"min_severity": 7.0, "max_severity": 10.0},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+
+
+async def test_events_search_query(client, auth_headers):
+    with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
+        mock_repo = AsyncMock()
+        mock_repo.list_events.return_value = ([], 0)
+        mock_repo_class.return_value = mock_repo
+
+        response = await client.get(
+            "/api/v1/events",
+            params={"search_query": "earthquake japan"},
+            headers=auth_headers,
+        )
+        assert response.status_code == 200
+

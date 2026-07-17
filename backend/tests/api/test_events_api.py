@@ -27,7 +27,6 @@ async def client():
         yield c
 
 
-@pytest.mark.asyncio
 async def test_health_check(client):
     response = await client.get("/health")
     assert response.status_code == 200
@@ -36,7 +35,6 @@ async def test_health_check(client):
     assert "version" in data
 
 
-@pytest.mark.asyncio
 async def test_openapi_schema(client):
     response = await client.get("/openapi.json")
     assert response.status_code == 200
@@ -45,13 +43,11 @@ async def test_openapi_schema(client):
     assert "paths" in schema
 
 
-@pytest.mark.asyncio
 async def test_docs_available(client):
     response = await client.get("/docs")
     assert response.status_code == 200
 
 
-@pytest.mark.asyncio
 async def test_login_success(client):
     response = await client.post(
         "/api/v1/auth/login",
@@ -64,7 +60,6 @@ async def test_login_success(client):
     assert data["expires_in"] > 0
 
 
-@pytest.mark.asyncio
 async def test_login_invalid_credentials(client):
     response = await client.post(
         "/api/v1/auth/login",
@@ -75,7 +70,6 @@ async def test_login_invalid_credentials(client):
     assert "detail" in data
 
 
-@pytest.mark.asyncio
 async def test_me_endpoint_authenticated(client, auth_headers):
     response = await client.get("/api/v1/auth/me", headers=auth_headers)
     assert response.status_code == 200
@@ -84,13 +78,11 @@ async def test_me_endpoint_authenticated(client, auth_headers):
     assert data["role"] == "admin"
 
 
-@pytest.mark.asyncio
 async def test_me_endpoint_unauthenticated(client):
     response = await client.get("/api/v1/auth/me")
     assert response.status_code == 401
 
 
-@pytest.mark.asyncio
 async def test_events_endpoint_requires_db(client, auth_headers):
     with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
         mock_repo = AsyncMock()
@@ -107,7 +99,6 @@ async def test_events_endpoint_requires_db(client, auth_headers):
         assert data["items"] == []
 
 
-@pytest.mark.asyncio
 async def test_events_pagination_params(client, auth_headers):
     with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
         mock_repo = AsyncMock()
@@ -125,13 +116,11 @@ async def test_events_pagination_params(client, auth_headers):
         assert data["page_size"] == 25
 
 
-@pytest.mark.asyncio
 async def test_events_invalid_page_size(client, auth_headers):
     response = await client.get("/api/v1/events", params={"page_size": 999}, headers=auth_headers)
     assert response.status_code == 422
 
 
-@pytest.mark.asyncio
 async def test_event_not_found(client, auth_headers):
     with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
         mock_repo = AsyncMock()
@@ -143,14 +132,12 @@ async def test_event_not_found(client, auth_headers):
         assert "not found" in response.json()["detail"].lower()
 
 
-@pytest.mark.asyncio
 async def test_stats_endpoint(client, auth_headers):
     with patch("app.api.v1.endpoints.stats.stats_router") as _:
         response = await client.get("/api/v1/stats", headers=auth_headers)
         assert response.status_code in (200, 500)
 
 
-@pytest.mark.asyncio
 async def test_api_key_authentication(client):
     response = await client.get(
         "/api/v1/auth/me",
@@ -161,7 +148,6 @@ async def test_api_key_authentication(client):
     assert data["username"] == "api_client"
 
 
-@pytest.mark.asyncio
 async def test_invalid_api_key(client):
     response = await client.get(
         "/api/v1/auth/me",
@@ -170,7 +156,6 @@ async def test_invalid_api_key(client):
     assert response.status_code == 401
 
 
-@pytest.mark.asyncio
 async def test_create_alert_rule(client, auth_headers):
     with patch("app.api.v1.endpoints.stats.alerts_router") as _:
         response = await client.post(
@@ -189,7 +174,6 @@ async def test_create_alert_rule(client, auth_headers):
         assert response.status_code in (201, 500)
 
 
-@pytest.mark.asyncio
 async def test_security_headers_present(client):
     response = await client.get("/health")
     assert "x-content-type-options" in response.headers
@@ -198,13 +182,11 @@ async def test_security_headers_present(client):
     assert response.headers["x-frame-options"] == "DENY"
 
 
-@pytest.mark.asyncio
 async def test_response_time_header(client):
     response = await client.get("/health")
     assert "x-response-time" in response.headers
 
 
-@pytest.mark.asyncio
 async def test_events_filter_by_event_type(client, auth_headers):
     with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
         mock_repo = AsyncMock()
@@ -219,7 +201,6 @@ async def test_events_filter_by_event_type(client, auth_headers):
         assert response.status_code == 200
 
 
-@pytest.mark.asyncio
 async def test_events_filter_by_severity(client, auth_headers):
     with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
         mock_repo = AsyncMock()
@@ -234,7 +215,6 @@ async def test_events_filter_by_severity(client, auth_headers):
         assert response.status_code == 200
 
 
-@pytest.mark.asyncio
 async def test_events_search_query(client, auth_headers):
     with patch("app.api.v1.endpoints.events.CrisisEventRepository") as mock_repo_class:
         mock_repo = AsyncMock()
@@ -247,3 +227,4 @@ async def test_events_search_query(client, auth_headers):
             headers=auth_headers,
         )
         assert response.status_code == 200
+

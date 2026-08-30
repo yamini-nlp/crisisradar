@@ -322,6 +322,6 @@ python train_anomaly_model.py
 
 <div align="center">
 
-Built by Yamini G
+*Built by [Yamini G](https://github.com/yamini-nlp)*
 
 </div>

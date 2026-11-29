@@ -468,3 +468,4 @@ async def _compute_data_quality_async() -> dict[str, Any]:
 
     logger.info("data_quality_computed")
     return {"sources_evaluated": len(sources)}
+

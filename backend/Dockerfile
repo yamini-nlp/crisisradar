@@ -29,7 +29,8 @@ FROM dependencies AS production
 WORKDIR /app
 COPY . .
 
-RUN mkdir -p /app/ml/models /app/ml/feature_store /app/logs
+RUN mkdir -p /app/ml/models /app/ml/feature_store /app/logs \
+    && (cp /app/ml_models/*.pkl /app/ml/models/ 2>/dev/null || true)
 
 EXPOSE 8000
 

@@ -191,6 +191,7 @@ def score_events(self):
 
 async def _score_events_async() -> dict[str, Any]:
     from sqlalchemy import select
+    from sqlalchemy.orm import joinedload
 
     from app.infrastructure.database.models.orm_models import EventModel, SeverityScoreModel
     from app.infrastructure.database.repositories.crisis_event_repository import (
@@ -204,22 +205,24 @@ async def _score_events_async() -> dict[str, Any]:
     async with get_db_session() as db:
         result = await db.execute(
             select(EventModel)
+            .options(
+                joinedload(EventModel.severity_score),
+                joinedload(EventModel.escalation_prediction),
+                joinedload(EventModel.anomaly_detection),
+                joinedload(EventModel.nlp_summary),
+            )
             .outerjoin(SeverityScoreModel, EventModel.id == SeverityScoreModel.event_id)
-            .where(SeverityScoreModel.id is None)
+            .where(SeverityScoreModel.id.is_(None))
             .order_by(EventModel.occurred_at.desc())
             .limit(200)
         )
-        unscored_events_raw = result.scalars().all()
+        unscored_events_raw = result.unique().scalars().all()
 
-    if not unscored_events_raw:
-        return {"scored": 0}
+        if not unscored_events_raw:
+            return {"scored": 0}
 
-    async with get_db_session() as db:
         repo = CrisisEventRepository(db)
-        unscored = []
-        for m in unscored_events_raw:
-            e = repo._orm_to_entity(m)
-            unscored.append(e)
+        unscored = [repo._orm_to_entity(m) for m in unscored_events_raw]
 
     scored = 0
     for event in unscored:
@@ -253,7 +256,6 @@ def cluster_events(self):
 
 
 async def _cluster_events_async() -> dict[str, Any]:
-
     from geoalchemy2 import WKTElement
     from sqlalchemy import select
     from sqlalchemy.orm import joinedload
@@ -271,14 +273,17 @@ async def _cluster_events_async() -> dict[str, Any]:
     async with get_db_session() as db:
         result = await db.execute(
             select(EventModel)
-            .options(joinedload(EventModel.severity_score))
+            .options(
+                joinedload(EventModel.severity_score),
+                joinedload(EventModel.escalation_prediction),
+                joinedload(EventModel.anomaly_detection),
+                joinedload(EventModel.nlp_summary),
+            )
             .where(EventModel.occurred_at >= since)
-            .where(EventModel.location is not None)
+            .where(EventModel.location.is_not(None))
             .limit(5000)
         )
         raw_events = result.unique().scalars().all()
-
-    async with get_db_session() as db:
         repo = CrisisEventRepository(db)
         events = [repo._orm_to_entity(e) for e in raw_events]
 
@@ -429,7 +434,7 @@ async def _compute_data_quality_async() -> dict[str, Any]:
 
             no_location_result = await db.execute(
                 select(func.count(EventModel.id)).where(
-                    and_(EventModel.source == source, EventModel.location is None)
+                    and_(EventModel.source == source, EventModel.location.is_(None))
                 )
             )
             no_location = no_location_result.scalar() or 0

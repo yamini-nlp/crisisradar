@@ -466,5 +466,5 @@ async def _compute_data_quality_async() -> dict[str, Any]:
 
         await db.flush()
 
-    logger.info("data_quality_computed")
+        logger.info("data_quality_computed")
         return {"sources_evaluated": len(sources)} 

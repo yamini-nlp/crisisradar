@@ -1,4 +1,3 @@
-# Python
 .venv/
 venv/
 __pycache__/
@@ -9,35 +8,26 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Environment / secrets
 .env
 !.env.example
 backend/.env
 
-# ML artifacts (not shipped in this repo — see README)
-**/ml_models/*.pkl
 **/*.pkl
+!backend/ml_models/*.pkl
 
-# TLS certs (generated locally via `make generate-ssl`)
 infrastructure/nginx/ssl/*.pem
 
-# Node
 node_modules/
 frontend/.next/
 frontend/coverage/
+*.tsbuildinfo
 npm-debug.log*
 
-# OS / editor
 .DS_Store
 .vscode/
 .idea/
 
-# Logs
 *.log
 logs/
 
-# Docker volumes data (if ever created locally)
 airflow_logs/
-
-**/*.pkl
-!backend/ml_models/*.pkl

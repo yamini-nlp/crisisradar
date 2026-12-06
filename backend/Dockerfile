@@ -1,40 +1,37 @@
-FROM python:3.12-slim AS base
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    libpq-dev \
-    libgeos-dev \
-    libproj-dev \
-    gdal-bin \
-    libgdal-dev \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+FROM node:20-alpine AS base
 
 FROM base AS dependencies
-
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+COPY package.json package-lock.json ./
+RUN npm ci
 
-RUN python -m spacy download en_core_web_sm
-
-FROM dependencies AS production
-
+FROM base AS builder
 WORKDIR /app
+COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 
-RUN mkdir -p /app/ml/models /app/ml/feature_store /app/logs \
-    && (cp /app/ml_models/*.pkl /app/ml/models/ 2>/dev/null || true)
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV NODE_ENV=production
 
-EXPOSE 8000
+RUN npm run build
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+FROM base AS runner
+WORKDIR /app
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4", "--loop", "uvloop"]
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs
+
+RUN mkdir -p ./public
+COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+
+USER nextjs
+
+EXPOSE 3000
+ENV PORT=3000
+ENV HOSTNAME="0.0.0.0"
+
+CMD ["node", "server.js"]

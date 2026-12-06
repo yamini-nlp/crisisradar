@@ -1,29 +1,41 @@
 import asyncio
 import contextlib
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
+from app.api.v1.endpoints.events import _event_to_list_schema
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.infrastructure.database.models.orm_models import EventModel
+from app.infrastructure.database.models.orm_models import SeverityScoreModel
+from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
 from app.infrastructure.database.session import get_session_factory
 
 router = APIRouter(tags=["WebSocket"])
 logger = get_logger(__name__)
+
+POLL_INTERVAL_SECONDS = 10
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat()
 
 
 class ConnectionManager:
     def __init__(self):
         self._active: set[WebSocket] = set()
 
-    async def connect(self, websocket: WebSocket) -> None:
+    async def connect(self, websocket: WebSocket) -> bool:
         await websocket.accept()
+        if len(self._active) >= settings.MAX_WEBSOCKET_CONNECTIONS:
+            await websocket.close(code=1013)
+            return False
         self._active.add(websocket)
         logger.info("ws_client_connected", total=len(self._active))
+        return True
 
     def disconnect(self, websocket: WebSocket) -> None:
         self._active.discard(websocket)
@@ -56,121 +68,94 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 
-async def _fetch_recent_events(limit: int = 20) -> list:
+async def _fetch_recent_events(limit: int = 20) -> list[dict[str, Any]]:
     factory = get_session_factory()
     async with factory() as session:
-        from sqlalchemy.orm import joinedload
+        repo = CrisisEventRepository(session)
+        events, _ = await repo.list_events(page=1, page_size=limit, sort_by="ingested_at")
+        return [_event_to_list_schema(event) for event in events]
 
+
+async def _fetch_new_events(since: datetime, limit: int = 100) -> list[dict[str, Any]]:
+    from app.infrastructure.database.models.orm_models import EventModel
+
+    factory = get_session_factory()
+    async with factory() as session:
         result = await session.execute(
-            select(EventModel)
-            .options(joinedload(EventModel.severity_score))
-            .order_by(EventModel.ingested_at.desc())
+            select(EventModel.id)
+            .where(EventModel.ingested_at > since)
+            .order_by(EventModel.ingested_at.asc())
             .limit(limit)
         )
-        events = result.unique().scalars().all()
+        ids = [row[0] for row in result]
+        repo = CrisisEventRepository(session)
         output = []
-        for e in events:
-            location = None
-            if e.location:
-                from geoalchemy2.shape import to_shape
-
-                shape = to_shape(e.location)
-                location = {"latitude": shape.y, "longitude": shape.x}
-            severity = None
-            if e.severity_score:
-                severity = {
-                    "score": e.severity_score.score,
-                    "severity_level": e.severity_score.severity_level,
-                }
-            output.append(
-                {
-                    "id": str(e.id),
-                    "event_type": e.event_type,
-                    "title": e.title,
-                    "location": location,
-                    "location_name": e.location_name,
-                    "country_code": e.country_code,
-                    "status": e.status,
-                    "source": e.source,
-                    "occurred_at": e.occurred_at.isoformat(),
-                    "ingested_at": e.ingested_at.isoformat(),
-                    "severity": severity,
-                    "magnitude": e.magnitude,
-                    "tags": list(e.tags or []),
-                }
-            )
+        for event_id in ids:
+            event = await repo.get_by_id(event_id)
+            if event is not None:
+                output.append(_event_to_list_schema(event))
         return output
 
 
-@router.websocket("/ws/events")
-async def events_websocket(websocket: WebSocket):
-    await manager.connect(websocket)
-    try:
-        recent = await _fetch_recent_events(20)
-        await manager.send_personal(
-            websocket,
-            {
-                "type": "initial_state",
-                "events": recent,
-                "timestamp": datetime.utcnow().isoformat(),
-                "connection_count": manager.connection_count,
-            },
+async def _fetch_severity_updates(since: datetime, limit: int = 100) -> list[dict[str, Any]]:
+    factory = get_session_factory()
+    async with factory() as session:
+        result = await session.execute(
+            select(SeverityScoreModel)
+            .where(SeverityScoreModel.computed_at > since)
+            .order_by(SeverityScoreModel.computed_at.asc())
+            .limit(limit)
         )
+        return [
+            {
+                "event_id": str(score.event_id),
+                "severity": {
+                    "id": str(score.id),
+                    "score": score.score,
+                    "confidence_lower": score.confidence_lower,
+                    "confidence_upper": score.confidence_upper,
+                    "severity_level": score.severity_level,
+                    "feature_contributions": score.feature_contributions or {},
+                    "model_version": score.model_version,
+                    "computed_at": score.computed_at.isoformat(),
+                    "explanation": score.explanation or {},
+                },
+            }
+            for score in result.scalars().all()
+        ]
 
-        heartbeat_task = asyncio.create_task(_heartbeat(websocket))
 
-        while True:
-            try:
-                raw = await asyncio.wait_for(websocket.receive_text(), timeout=30.0)
-                msg = json.loads(raw)
-                msg_type = msg.get("type", "")
+async def _poll_updates(websocket: WebSocket) -> None:
+    last_event_check = datetime.now(UTC)
+    last_score_check = last_event_check
+    while True:
+        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+        try:
+            event_check_started = datetime.now(UTC)
+            new_events = await _fetch_new_events(last_event_check)
+            last_event_check = event_check_started
+            for event in new_events:
+                await manager.send_personal(
+                    websocket, {"type": "new_event", "event": event, "timestamp": _now_iso()}
+                )
 
-                if msg_type == "subscribe_filter":
-                    await manager.send_personal(
-                        websocket,
-                        {
-                            "type": "subscription_ack",
-                            "filter": msg.get("filter", {}),
-                            "timestamp": datetime.utcnow().isoformat(),
-                        },
-                    )
-                elif msg_type == "ping":
-                    await manager.send_personal(
-                        websocket,
-                        {
-                            "type": "pong",
-                            "timestamp": datetime.utcnow().isoformat(),
-                        },
-                    )
-                elif msg_type == "request_refresh":
-                    events = await _fetch_recent_events(20)
-                    await manager.send_personal(
-                        websocket,
-                        {
-                            "type": "refresh",
-                            "events": events,
-                            "timestamp": datetime.utcnow().isoformat(),
-                        },
-                    )
-
-            except TimeoutError:
+            score_check_started = datetime.now(UTC)
+            updates = await _fetch_severity_updates(last_score_check)
+            last_score_check = score_check_started
+            for update in updates:
                 await manager.send_personal(
                     websocket,
                     {
-                        "type": "heartbeat",
-                        "timestamp": datetime.utcnow().isoformat(),
-                        "connection_count": manager.connection_count,
+                        "type": "severity_update",
+                        "event_id": update["event_id"],
+                        "severity": update["severity"],
+                        "timestamp": _now_iso(),
                     },
                 )
-
-    except WebSocketDisconnect:
-        manager.disconnect(websocket)
-    except Exception as exc:
-        logger.error("ws_error", error=str(exc))
-        manager.disconnect(websocket)
-    finally:
-        with contextlib.suppress(Exception):
-            heartbeat_task.cancel()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("ws_poll_failed", error=str(exc))
 
 
 async def _heartbeat(websocket: WebSocket) -> None:
@@ -181,7 +166,8 @@ async def _heartbeat(websocket: WebSocket) -> None:
                 json.dumps(
                     {
                         "type": "heartbeat",
-                        "timestamp": datetime.utcnow().isoformat(),
+                        "timestamp": _now_iso(),
+                        "connection_count": manager.connection_count,
                     }
                 )
             )
@@ -189,14 +175,69 @@ async def _heartbeat(websocket: WebSocket) -> None:
             break
 
 
+@router.websocket("/ws/events")
+async def events_websocket(websocket: WebSocket):
+    if not await manager.connect(websocket):
+        return
+
+    background: list[asyncio.Task] = []
+    try:
+        recent = await _fetch_recent_events(20)
+        await manager.send_personal(
+            websocket,
+            {
+                "type": "initial_state",
+                "events": recent,
+                "timestamp": _now_iso(),
+                "connection_count": manager.connection_count,
+            },
+        )
+
+        background.append(asyncio.create_task(_heartbeat(websocket)))
+        background.append(asyncio.create_task(_poll_updates(websocket)))
+
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                msg = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(msg, dict):
+                continue
+            msg_type = msg.get("type", "")
+
+            if msg_type == "subscribe_filter":
+                await manager.send_personal(
+                    websocket,
+                    {
+                        "type": "subscription_ack",
+                        "filter": msg.get("filter", {}),
+                        "timestamp": _now_iso(),
+                    },
+                )
+            elif msg_type == "ping":
+                await manager.send_personal(websocket, {"type": "pong", "timestamp": _now_iso()})
+            elif msg_type == "request_refresh":
+                events = await _fetch_recent_events(20)
+                await manager.send_personal(
+                    websocket, {"type": "refresh", "events": events, "timestamp": _now_iso()}
+                )
+
+    except WebSocketDisconnect:
+        pass
+    except Exception as exc:
+        logger.error("ws_error", error=str(exc))
+    finally:
+        manager.disconnect(websocket)
+        for task in background:
+            task.cancel()
+        for task in background:
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+
 async def broadcast_new_event(event_data: dict[str, Any]) -> None:
-    await manager.broadcast(
-        {
-            "type": "new_event",
-            "event": event_data,
-            "timestamp": datetime.utcnow().isoformat(),
-        }
-    )
+    await manager.broadcast({"type": "new_event", "event": event_data, "timestamp": _now_iso()})
 
 
 async def broadcast_severity_update(event_id: str, severity: dict[str, Any]) -> None:
@@ -205,16 +246,10 @@ async def broadcast_severity_update(event_id: str, severity: dict[str, Any]) -> 
             "type": "severity_update",
             "event_id": event_id,
             "severity": severity,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": _now_iso(),
         }
     )
 
 
 async def broadcast_alert(alert_data: dict[str, Any]) -> None:
-    await manager.broadcast(
-        {
-            "type": "alert",
-            "alert": alert_data,
-            "timestamp": datetime.utcnow().isoformat(),
-        }
-    )
+    await manager.broadcast({"type": "alert", "alert": alert_data, "timestamp": _now_iso()})

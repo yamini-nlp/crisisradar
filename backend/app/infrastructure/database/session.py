@@ -44,6 +44,15 @@ def get_session_factory():
     return _session_factory
 
 
+async def dispose_engine() -> None:
+    global _engine, _session_factory
+    engine = _engine
+    _engine = None
+    _session_factory = None
+    if engine is not None:
+        await engine.dispose()
+
+
 @asynccontextmanager
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
     session_factory = get_session_factory()

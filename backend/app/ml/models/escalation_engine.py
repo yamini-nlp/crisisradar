@@ -1,6 +1,6 @@
 import os
 import pickle
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -33,6 +33,12 @@ ESCALATION_TYPE_WEIGHTS: dict[str, float] = {
 
 SLOW_ONSET_TYPES = {EventType.DROUGHT, EventType.EPIDEMIC, EventType.CONFLICT}
 FAST_ONSET_TYPES = {EventType.EARTHQUAKE, EventType.TSUNAMI, EventType.TORNADO}
+
+
+def _hours_since(moment: datetime) -> float:
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - moment).total_seconds() / 3600
 
 
 class EscalationForecastingEngine:
@@ -76,7 +82,9 @@ class EscalationForecastingEngine:
         try:
             import shap
 
-            self._shap_explainer = shap.TreeExplainer(self._model)
+            calibrated = getattr(self._model, "calibrated_classifiers_", None)
+            target = calibrated[0].estimator if calibrated else self._model
+            self._shap_explainer = shap.TreeExplainer(target)
             logger.info("shap_explainer_initialized")
         except ImportError:
             logger.warning("shap_not_available")
@@ -99,7 +107,7 @@ class EscalationForecastingEngine:
         displacement_log = np.log1p(event.displacement_count or 0) / np.log1p(10000000)
         area_log = np.log1p(event.affected_area_km2 or 0) / np.log1p(1000000)
 
-        age_hours = (datetime.utcnow() - event.occurred_at).total_seconds() / 3600
+        age_hours = _hours_since(event.occurred_at)
         age_hours_normalized = min(age_hours / 168.0, 1.0)
 
         now = event.occurred_at
@@ -158,11 +166,17 @@ class EscalationForecastingEngine:
 
     def _compute_shap_values(self, features: np.ndarray) -> dict[str, float]:
         if self._shap_explainer is None:
-            feature_names = self._feature_names
-            shap_approx = {}
-            for i, name in enumerate(feature_names):
-                shap_approx[name] = float(features[i] * 0.1)
-            return shap_approx
+            weights = {
+                "severity_score": 0.40,
+                "event_type_weight": 0.25,
+                "is_slow_onset": 0.10,
+                "casualty_log": 0.15,
+                "displacement_log": 0.10,
+            }
+            return {
+                name: float(features[i] * weights.get(name, 0.0))
+                for i, name in enumerate(self._feature_names)
+            }
 
         try:
             shap_vals = self._shap_explainer.shap_values(features.reshape(1, -1))
@@ -211,7 +225,7 @@ class EscalationForecastingEngine:
         level = "high" if probability > 0.7 else "moderate" if probability > 0.4 else "low"
         primary_factors = [f["factor"] for f in top_factors[:3]]
         factors_str = ", ".join(primary_factors) if primary_factors else "general risk indicators"
-        age_hours = (datetime.utcnow() - event.occurred_at).total_seconds() / 3600
+        age_hours = _hours_since(event.occurred_at)
 
         return (
             f"The {event.event_type.value} event has a {level} escalation probability of "

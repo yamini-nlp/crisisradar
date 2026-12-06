@@ -1,7 +1,7 @@
 import os
 import pickle
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import numpy as np
@@ -51,11 +51,17 @@ HISTORICAL_RISK_BASELINE: dict[str, float] = {
 
 HIGH_RISK_REGIONS = {
     "earthquake": ["JP", "TR", "ID", "CL", "US", "CN", "IR", "PH", "NZ", "GR"],
-    "wildfire": ["AU", "US", "CA", "RU", "BR", "PO", "GR", "TR"],
+    "wildfire": ["AU", "US", "CA", "RU", "BR", "PT", "GR", "TR"],
     "flood": ["BD", "IN", "PK", "CN", "NG", "ET", "MZ", "VN"],
     "hurricane": ["US", "PH", "JM", "CU", "HT", "MX", "BD", "IN"],
     "epidemic": ["CD", "NG", "ET", "SD", "SO", "YE", "AF"],
 }
+
+
+def _hours_since(moment: datetime) -> float:
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - moment).total_seconds() / 3600
 
 
 @dataclass
@@ -133,7 +139,7 @@ class SeverityScoringEngine:
 
         event_type_encoded = self._event_type_encoding.get(event_type_str, 0.0)
 
-        age_hours = (datetime.utcnow() - event.occurred_at).total_seconds() / 3600
+        age_hours = _hours_since(event.occurred_at)
         recency_score = max(0.0, 1.0 - age_hours / 168.0)
 
         confidence_weight = event.confidence_score

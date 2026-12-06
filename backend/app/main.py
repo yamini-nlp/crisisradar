@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from starlette.datastructures import MutableHeaders
 
 from app.api.v1.endpoints.auth import router as auth_router
@@ -22,30 +22,20 @@ from app.api.v1.endpoints.websocket import router as ws_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
 from app.infrastructure.database.session import get_engine
+from app.monitoring.metrics import (
+    HTTP_REQUEST_DURATION,
+    HTTP_REQUESTS_TOTAL,
+    initialize_app_info,
+)
 
 configure_logging()
 logger = get_logger(__name__)
-
-REQUEST_COUNT = Counter(
-    "crisisradar_http_requests_total",
-    "Total HTTP requests",
-    ["method", "endpoint", "status_code"],
-)
-REQUEST_LATENCY = Histogram(
-    "crisisradar_http_request_duration_seconds",
-    "HTTP request latency",
-    ["method", "endpoint"],
-)
-INGESTION_COUNT = Counter(
-    "crisisradar_events_ingested_total",
-    "Total events ingested",
-    ["source"],
-)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("crisisradar_starting", version=settings.APP_VERSION, env=settings.ENVIRONMENT)
+    initialize_app_info(settings.APP_VERSION, settings.ENVIRONMENT)
     engine = get_engine()
     yield
     await engine.dispose()
@@ -101,15 +91,16 @@ class MetricsMiddleware:
         await self.app(scope, receive, send_wrapper)
 
         elapsed = time.perf_counter() - start
-        endpoint = scope["path"]
+        route = scope.get("route")
+        endpoint = getattr(route, "path", None) or "unmatched"
         method = scope["method"]
         status_code = status_holder.get("status_code", 500)
-        REQUEST_COUNT.labels(
+        HTTP_REQUESTS_TOTAL.labels(
             method=method,
             endpoint=endpoint,
             status_code=str(status_code),
         ).inc()
-        REQUEST_LATENCY.labels(method=method, endpoint=endpoint).observe(elapsed)
+        HTTP_REQUEST_DURATION.labels(method=method, endpoint=endpoint).observe(elapsed)
 
 
 class SecurityHeadersMiddleware:

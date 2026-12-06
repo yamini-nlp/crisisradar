@@ -1,3 +1,5 @@
+import math
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -29,6 +31,18 @@ logger = get_logger(__name__)
 
 _severity_engine = SeverityScoringEngine()
 _escalation_engine = EscalationForecastingEngine()
+
+
+def _parse_datetime(value: str | None, name: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Invalid {name} format")
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def _domain_bbox(filters: EventFilterSchema) -> DomainBBox | None:
@@ -71,35 +85,23 @@ async def list_events(
     max_lon: float | None = Query(None, ge=-180, le=180),
     db: AsyncSession = Depends(get_db),
 ):
-    from datetime import datetime
-
-    parsed_event_types = None
-    if event_types:
-        parsed_event_types = [EventType(et.strip()) for et in event_types.split(",") if et.strip()]
-
-    parsed_sources = None
-    if sources:
-        parsed_sources = [IngestionSource(s.strip()) for s in sources.split(",") if s.strip()]
+    try:
+        parsed_event_types = (
+            [EventType(et.strip()) for et in event_types.split(",") if et.strip()]
+            if event_types
+            else None
+        )
+        parsed_sources = (
+            [IngestionSource(src.strip()) for src in sources.split(",") if src.strip()]
+            if sources
+            else None
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
     parsed_status = EventStatus(status.value) if status else None
-
-    parsed_start = None
-    if start_date:
-        try:
-            parsed_start = datetime.fromisoformat(start_date.replace("Z", "+00:00")).replace(
-                tzinfo=None
-            )
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid start_date format")
-
-    parsed_end = None
-    if end_date:
-        try:
-            parsed_end = datetime.fromisoformat(end_date.replace("Z", "+00:00")).replace(
-                tzinfo=None
-            )
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid end_date format")
+    parsed_start = _parse_datetime(start_date, "start_date")
+    parsed_end = _parse_datetime(end_date, "end_date")
 
     bbox = None
     if all(v is not None for v in [min_lat, max_lat, min_lon, max_lon]):
@@ -127,8 +129,6 @@ async def list_events(
         sort_by=sort_by,
         sort_desc=sort_desc,
     )
-
-    import math
 
     items = []
     for event in events:

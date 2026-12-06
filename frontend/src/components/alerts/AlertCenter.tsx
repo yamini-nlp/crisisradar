@@ -1,10 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bell, BellOff, CheckCheck, AlertTriangle, Clock, ChevronRight, Shield } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import { useAlertStore } from "@/stores";
-import { useAlerts, useAcknowledgeAlert } from "@/hooks/useQueries";
+import { useAlertStore, useUIStore } from "@/stores";
+import { useAlerts, useAcknowledgeAlert, useCreateAlertRule } from "@/hooks/useQueries";
 import type { Alert, SeverityLevel } from "@/types";
 import { SEVERITY_COLORS } from "@/types";
 
@@ -13,6 +14,36 @@ export function AlertCenter() {
   const { data, isLoading, refetch } = useAlerts(false);
   const { data: allAlerts } = useAlerts(undefined);
   const acknowledgeAlert = useAcknowledgeAlert();
+  const createRule = useCreateAlertRule();
+  const [threshold, setThreshold] = useState("");
+  const thresholdValue = Number(threshold);
+  const thresholdValid = threshold.trim() !== "" && Number.isFinite(thresholdValue) && thresholdValue >= 0 && thresholdValue <= 10;
+
+  const handleCreateRule = () => {
+    if (!thresholdValid) {
+      useUIStore.getState().addToast("Enter a severity threshold between 0 and 10", "warning");
+      return;
+    }
+    createRule.mutate(
+      {
+        name: `Severity >= ${thresholdValue}`,
+        description: `Alert when severity score reaches ${thresholdValue}`,
+        rule_type: "threshold",
+        conditions: { min_severity: thresholdValue },
+        notification_channels: [],
+        cooldown_minutes: 60,
+      },
+      {
+        onSuccess: () => {
+          setThreshold("");
+          useUIStore.getState().addToast(`Alert rule created (severity >= ${thresholdValue})`, "info");
+        },
+        onError: () => {
+          useUIStore.getState().addToast("Failed to create alert rule", "error");
+        },
+      }
+    );
+  };
 
   const alerts = data?.items ?? [];
   const unacknowledged = alerts.filter((a) => !a.acknowledged);
@@ -95,9 +126,17 @@ export function AlertCenter() {
             min={0}
             max={10}
             step={0.5}
+            value={threshold}
+            onChange={(e) => setThreshold(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleCreateRule();
+            }}
             className="flex-1 px-3 py-2 bg-cr-deep border border-cr rounded-sm text-xs font-mono text-cr-text placeholder:text-cr-dim focus:outline-none focus:border-cr-accent/50"
           />
-          <button className="px-4 py-2 bg-cr-accent/20 border border-cr-accent/40 text-cr-accent text-[10px] font-mono rounded-sm hover:bg-cr-accent/30 transition-colors">
+          <button
+            onClick={handleCreateRule}
+            disabled={createRule.isPending}
+            className="px-4 py-2 disabled:opacity-50 bg-cr-accent/20 border border-cr-accent/40 text-cr-accent text-[10px] font-mono rounded-sm hover:bg-cr-accent/30 transition-colors">
             Create Rule
           </button>
         </div>

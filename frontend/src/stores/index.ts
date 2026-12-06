@@ -106,7 +106,7 @@ export const useEventStore = create<EventStore>()(
       }),
     setSelectedEventId: (id) => set({ selectedEventId: id }),
     setFilters: (filters) =>
-      set((state) => ({ filters: { ...state.filters, ...filters, page: 1 } })),
+      set((state) => ({ filters: { ...state.filters, ...filters, page: filters.page ?? 1 } })),
     resetFilters: () => set({ filters: DEFAULT_FILTERS }),
     setTotalEvents: (total) => set({ totalEvents: total }),
     setLoading: (loading) => set({ isLoading: loading }),

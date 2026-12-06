@@ -20,6 +20,19 @@
   --cr-medium: #eab308;
   --cr-low: #22c55e;
   --cr-minimal: #6b7280;
+  --cr-void-rgb: 5 8 17;
+  --cr-deep-rgb: 8 13 26;
+  --cr-surface-rgb: 13 21 37;
+  --cr-elevated-rgb: 17 29 48;
+  --cr-text-rgb: 226 234 255;
+  --cr-text-muted-rgb: 122 141 181;
+  --cr-text-dim-rgb: 61 82 122;
+  --cr-accent-rgb: 37 99 255;
+  --cr-critical-rgb: 239 68 68;
+  --cr-high-rgb: 249 115 22;
+  --cr-medium-rgb: 234 179 8;
+  --cr-low-rgb: 34 197 94;
+  --cr-minimal-rgb: 107 114 128;
   --cr-scan-line: rgba(37, 99, 255, 0.04);
   --font-syne: "Syne", sans-serif;
   --font-mono: "Space Mono", monospace;
@@ -133,20 +146,6 @@
 }
 
 @layer utilities {
-  .text-cr-text { color: var(--cr-text); }
-  .text-cr-muted { color: var(--cr-text-muted); }
-  .text-cr-dim { color: var(--cr-text-dim); }
-  .text-cr-accent { color: var(--cr-accent); }
-  .text-cr-critical { color: var(--cr-critical); }
-  .text-cr-high { color: var(--cr-high); }
-  .text-cr-medium { color: var(--cr-medium); }
-  .text-cr-low { color: var(--cr-low); }
-
-  .bg-cr-void { background-color: var(--cr-void); }
-  .bg-cr-deep { background-color: var(--cr-deep); }
-  .bg-cr-surface { background-color: var(--cr-surface); }
-  .bg-cr-elevated { background-color: var(--cr-elevated); }
-
   .border-cr { border-color: var(--cr-border); }
   .border-cr-bright { border-color: var(--cr-border-bright); }
 

@@ -3,13 +3,15 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { Bell, Cpu, Radio } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import { useAlertStore, useWSStore } from "@/stores";
-import { useStats } from "@/hooks/useQueries";
+import { useUIStore, useWSStore } from "@/stores";
+import { useAlerts, useStats } from "@/hooks/useQueries";
 
 export function TopNav() {
   const { isConnected, lastHeartbeat, connectionCount } = useWSStore();
-  const { unreadCount } = useAlertStore();
+  const { setActivePanel } = useUIStore();
   const { data: stats } = useStats();
+  const { data: pendingAlerts } = useAlerts(false);
+  const unreadCount = pendingAlerts?.total ?? 0;
 
   return (
     <header className="relative z-50 h-12 glass-panel border-b border-cr flex items-center px-4 gap-4 shrink-0">
@@ -35,8 +37,12 @@ export function TopNav() {
 
       <div className="flex items-center gap-3 ml-auto">
         <LiveIndicator isConnected={isConnected} lastHeartbeat={lastHeartbeat} connectionCount={connectionCount} />
-        <button className="relative p-1.5 rounded hover:bg-cr-elevated transition-colors">
-          <Bell className="w-4 h-4 text-cr-text-muted" />
+        <button
+          onClick={() => setActivePanel("alerts")}
+          aria-label="Open alert center"
+          className="relative p-1.5 rounded hover:bg-cr-elevated transition-colors"
+        >
+          <Bell className="w-4 h-4 text-cr-muted" />
           {unreadCount > 0 && (
             <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-cr-critical text-white text-[9px] font-bold flex items-center justify-center">
               {unreadCount > 9 ? "9+" : unreadCount}
@@ -45,7 +51,7 @@ export function TopNav() {
         </button>
         <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-cr-surface border border-cr">
           <Cpu className="w-3 h-3 text-cr-accent" />
-          <span className="font-mono text-[10px] text-cr-text-muted">ML ONLINE</span>
+          <span className="font-mono text-[10px] text-cr-muted">ML ONLINE</span>
         </div>
       </div>
     </header>

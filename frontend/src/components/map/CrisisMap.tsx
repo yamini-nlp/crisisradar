@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Layers, Thermometer, MapPin, ZoomIn, ZoomOut, Navigation2 } from "lucide-react";
 import { useEventStore, useMapStore } from "@/stores";
+import { useClusters, useEvents } from "@/hooks/useQueries";
 import type { CrisisEvent } from "@/types";
 import { SEVERITY_COLORS, EVENT_TYPE_ICONS } from "@/types";
 import type { SeverityLevel } from "@/types";
@@ -23,6 +24,8 @@ export function CrisisMap() {
   const mapRef = useRef<unknown>(null);
   const markersRef = useRef<Map<string, unknown>>(new Map());
   const heatLayerRef = useRef<unknown>(null);
+  const clusterLayerRef = useRef<unknown>(null);
+  const lastViewRef = useRef<unknown>(null);
   const [mapReady, setMapReady] = useState(false);
   const [hoveredEvent, setHoveredEvent] = useState<CrisisEvent | null>(null);
   const [tooltip, setTooltip] = useState<{ x: number; y: number } | null>(null);
@@ -31,12 +34,24 @@ export function CrisisMap() {
     showHeatmap, showEventPins,
     toggleHeatmap, toggleEventPins,
     showClusters, toggleClusters,
+    viewState,
   } = useMapStore();
 
-  const { events, setSelectedEventId } = useEventStore();
+  const { events: liveEvents, setSelectedEventId } = useEventStore();
+  const { data: restEvents } = useEvents({ page: 1, page_size: 200, sort_by: "occurred_at", sort_desc: true });
+  const { data: clusters } = useClusters();
+
+  const events = useMemo(() => {
+    const merged = new Map<string, CrisisEvent>();
+    (restEvents?.items ?? []).forEach((e) => merged.set(e.id, e));
+    liveEvents.forEach((e) => merged.set(e.id, e));
+    return Array.from(merged.values());
+  }, [restEvents, liveEvents]);
 
   useEffect(() => {
     if (!mapContainer.current || mapRef.current) return;
+
+    let cancelled = false;
 
     const loadLeaflet = async () => {
       if (typeof window === "undefined") return;
@@ -56,7 +71,7 @@ export function CrisisMap() {
       }
 
       const L = (window as any).L;
-      if (!mapContainer.current) return;
+      if (cancelled || !mapContainer.current || mapRef.current) return;
 
       const map = L.map(mapContainer.current, {
         center: [20, 0],
@@ -72,7 +87,8 @@ export function CrisisMap() {
 
       map.attributionControl.setPrefix(false);
 
-      const style = document.createElement("style");
+      const style = document.getElementById("cr-map-style") ?? document.createElement("style");
+      style.id = "cr-map-style";
       style.textContent = `
         .leaflet-container { background: #050811 !important; }
         .leaflet-tile { filter: invert(1) hue-rotate(180deg) saturate(0.6) brightness(0.7); }
@@ -101,7 +117,7 @@ export function CrisisMap() {
           50% { opacity:0.45; }
         }
       `;
-      document.head.appendChild(style);
+      if (!style.parentNode) document.head.appendChild(style);
 
       mapRef.current = map;
       setMapReady(true);
@@ -110,12 +126,55 @@ export function CrisisMap() {
     loadLeaflet();
 
     return () => {
+      cancelled = true;
       if (mapRef.current) {
         (mapRef.current as any).remove();
         mapRef.current = null;
+        markersRef.current.clear();
+        heatLayerRef.current = null;
+        clusterLayerRef.current = null;
+        setMapReady(false);
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    if (lastViewRef.current === viewState) return;
+    const first = lastViewRef.current === null;
+    lastViewRef.current = viewState;
+    if (first) return;
+    (mapRef.current as any).flyTo([viewState.latitude, viewState.longitude], viewState.zoom, { duration: 1.2 });
+  }, [viewState, mapReady]);
+
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    const L = (window as any).L;
+    const map = mapRef.current as any;
+
+    if (clusterLayerRef.current) {
+      (clusterLayerRef.current as any).remove();
+      clusterLayerRef.current = null;
+    }
+    if (!showClusters || !clusters?.length) return;
+
+    const group = L.layerGroup();
+    clusters.forEach((cluster) => {
+      const circle = L.circle([cluster.centroid.latitude, cluster.centroid.longitude], {
+        radius: Math.max(cluster.radius_km, 5) * 1000,
+        color: "#2563ff",
+        weight: 1,
+        fillColor: "#2563ff",
+        fillOpacity: 0.12,
+      });
+      circle.bindTooltip(
+        `${cluster.event_count} events · ${cluster.dominant_event_type} · avg severity ${cluster.average_severity.toFixed(1)}`
+      );
+      group.addLayer(circle);
+    });
+    group.addTo(map);
+    clusterLayerRef.current = group;
+  }, [clusters, showClusters, mapReady]);
 
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
@@ -140,7 +199,13 @@ export function CrisisMap() {
 
     events.forEach((event) => {
       if (!event.location) return;
-      if (markersRef.current.has(event.id)) return;
+      const signature = `${event.severity_score?.severity_level ?? ""}:${event.severity_score?.score ?? ""}`;
+      const existingMarker = markersRef.current.get(event.id) as any;
+      if (existingMarker) {
+        if (existingMarker.__signature === signature) return;
+        existingMarker.remove();
+        markersRef.current.delete(event.id);
+      }
 
       const color = getSeverityColor(event);
       const radius = getMarkerRadius(event);
@@ -175,6 +240,7 @@ export function CrisisMap() {
         map.flyTo([event.location!.latitude, event.location!.longitude], 8, { duration: 1.2 });
       });
 
+      marker.__signature = signature;
       markersRef.current.set(event.id, marker);
     });
   }, [events, mapReady, showEventPins]);
@@ -192,14 +258,16 @@ export function CrisisMap() {
     if (!showHeatmap || events.length === 0) return;
 
     const loadHeat = async () => {
-      if (!(window as any).HeatLayer) {
+      if (!(L as any).heatLayer) {
         await new Promise<void>((resolve) => {
           const s = document.createElement("script");
           s.src = "https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js";
           s.onload = () => resolve();
+          s.onerror = () => resolve();
           document.head.appendChild(s);
         });
       }
+      if (!(L as any).heatLayer || !mapRef.current) return;
 
       const points = events
         .filter((e) => e.location)

@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { TopNav } from "@/components/layout/TopNav";
+import { Sidebar } from "@/components/layout/Sidebar";
 import { CrisisMap } from "@/components/map/CrisisMap";
 import { EventFeed } from "@/components/events/EventFeed";
 import { EventDetailDrawer } from "@/components/events/EventDetailDrawer";
@@ -29,6 +30,7 @@ export default function DashboardPage() {
       <TopNav />
 
       <div className="flex-1 flex overflow-hidden relative">
+        <Sidebar />
         {activePanel === "map" && (
           <div className="w-80 flex-shrink-0 border-r border-cr overflow-hidden">
             <EventFeed />

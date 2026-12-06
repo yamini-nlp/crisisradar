@@ -46,7 +46,7 @@ export function Sidebar() {
                 relative flex items-center gap-3 px-2 py-2.5 rounded text-left transition-all duration-150
                 ${isActive
                   ? "bg-cr-accent/15 border border-cr-accent/30 text-cr-text"
-                  : "hover:bg-cr-elevated border border-transparent text-cr-text-muted hover:text-cr-text"
+                  : "hover:bg-cr-elevated border border-transparent text-cr-muted hover:text-cr-text"
                 }
               `}
             >
@@ -78,7 +78,7 @@ export function Sidebar() {
       <div className="p-2 border-t border-cr">
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
-          className="w-full flex items-center justify-center p-2 rounded hover:bg-cr-elevated transition-colors text-cr-text-muted hover:text-cr-text"
+          className="w-full flex items-center justify-center p-2 rounded hover:bg-cr-elevated transition-colors text-cr-muted hover:text-cr-text"
         >
           {sidebarOpen ? <ChevronLeft className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
         </button>

@@ -108,6 +108,17 @@ export function useAcknowledgeAlert() {
   });
 }
 
+export function useCreateAlertRule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (rule: Parameters<typeof apiClient.createAlertRule>[0]) =>
+      apiClient.createAlertRule(rule),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["alerts"] });
+    },
+  });
+}
+
 export function useModels() {
   return useQuery({
     queryKey: QUERY_KEYS.models(),

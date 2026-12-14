@@ -136,6 +136,9 @@ export interface Alert {
   acknowledged: boolean;
   acknowledged_by: string | null;
   reasoning: Record<string, unknown>;
+  cluster_id?: string | null;
+  delivered_at?: string | null;
+  acknowledged_at?: string | null;
 }
 
 export interface AlertRule {
@@ -158,6 +161,7 @@ export interface ModelVersion {
   metrics: Record<string, number>;
   feature_importance: Record<string, number>;
   training_samples: number;
+  training_duration_seconds?: number;
   is_active: boolean;
   created_at: string;
   deployed_at: string | null;
@@ -167,6 +171,7 @@ export interface SourceHealth {
   source: IngestionSource;
   is_healthy: boolean;
   last_successful_fetch: string | null;
+  last_failed_fetch?: string | null;
   consecutive_failures: number;
   average_response_ms: number;
   events_ingested_24h: number;

@@ -1,9 +1,9 @@
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
 import pytest
 import pytest_asyncio
-from httpx import AsyncClient, ASGITransport
-from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
-from datetime import datetime
+from httpx import ASGITransport, AsyncClient
 
 from app.main import app
 
@@ -13,6 +13,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 @pytest.fixture
 def auth_token():
     from app.api.v1.endpoints.auth import create_access_token
+
     return create_access_token({"sub": "admin", "role": "admin"})
 
 
@@ -23,7 +24,9 @@ def auth_headers(auth_token):
 
 @pytest_asyncio.fixture
 async def client():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+    ) as c:
         yield c
 
 
@@ -227,4 +230,3 @@ async def test_events_search_query(client, auth_headers):
             headers=auth_headers,
         )
         assert response.status_code == 200
-

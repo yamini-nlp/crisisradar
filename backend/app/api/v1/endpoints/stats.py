@@ -427,4 +427,3 @@ async def get_quality(db: AsyncSession = Depends(get_db)):
             sum(m["overall_score"] for m in source_latest.values()) / max(len(source_latest), 1), 3
         ),
     }
-

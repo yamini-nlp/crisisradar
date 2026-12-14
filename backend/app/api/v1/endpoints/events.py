@@ -290,4 +290,3 @@ def _event_to_detail_schema(event) -> dict[str, Any]:
         base["nlp_summary"] = None
 
     return base
-

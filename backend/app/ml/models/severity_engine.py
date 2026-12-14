@@ -313,4 +313,3 @@ class SeverityScoringEngine:
             except Exception as exc:
                 logger.error("severity_batch_compute_error", event_id=str(event.id), error=str(exc))
         return results
-

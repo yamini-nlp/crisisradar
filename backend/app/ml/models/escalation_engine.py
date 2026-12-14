@@ -284,4 +284,3 @@ class EscalationForecastingEngine:
                     "escalation_batch_predict_error", event_id=str(event.id), error=str(exc)
                 )
         return results
-

@@ -400,4 +400,3 @@ class CrisisEventRepository(ICrisisEventRepository):
             inserted += sum(1 for row in result if row.inserted)
         await self._session.flush()
         return inserted
-

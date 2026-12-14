@@ -264,4 +264,3 @@ async def broadcast_severity_update(event_id: str, severity: dict[str, Any]) -> 
 
 async def broadcast_alert(alert_data: dict[str, Any]) -> None:
     await manager.broadcast({"type": "alert", "alert": alert_data, "timestamp": _now_iso()})
-

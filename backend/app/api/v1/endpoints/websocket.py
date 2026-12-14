@@ -1,7 +1,7 @@
 import asyncio
 import contextlib
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -18,6 +18,8 @@ router = APIRouter(tags=["WebSocket"])
 logger = get_logger(__name__)
 
 POLL_INTERVAL_SECONDS = 10
+POLL_OVERLAP_SECONDS = 30
+MAX_TRACKED_EVENT_IDS = 2000
 
 
 def _now_iso() -> str:
@@ -125,22 +127,29 @@ async def _fetch_severity_updates(since: datetime, limit: int = 100) -> list[dic
         ]
 
 
-async def _poll_updates(websocket: WebSocket) -> None:
+async def _poll_updates(websocket: WebSocket, known_event_ids: list[str] | None = None) -> None:
     last_event_check = datetime.now(UTC)
     last_score_check = last_event_check
+    overlap = timedelta(seconds=POLL_OVERLAP_SECONDS)
+    sent_event_ids: dict[str, None] = dict.fromkeys(known_event_ids or [])
     while True:
         await asyncio.sleep(POLL_INTERVAL_SECONDS)
         try:
             event_check_started = datetime.now(UTC)
-            new_events = await _fetch_new_events(last_event_check)
+            new_events = await _fetch_new_events(last_event_check - overlap)
             last_event_check = event_check_started
             for event in new_events:
+                if event["id"] in sent_event_ids:
+                    continue
+                sent_event_ids[event["id"]] = None
+                if len(sent_event_ids) > MAX_TRACKED_EVENT_IDS:
+                    sent_event_ids.pop(next(iter(sent_event_ids)))
                 await manager.send_personal(
                     websocket, {"type": "new_event", "event": event, "timestamp": _now_iso()}
                 )
 
             score_check_started = datetime.now(UTC)
-            updates = await _fetch_severity_updates(last_score_check)
+            updates = await _fetch_severity_updates(last_score_check - overlap)
             last_score_check = score_check_started
             for update in updates:
                 await manager.send_personal(
@@ -194,7 +203,9 @@ async def events_websocket(websocket: WebSocket):
         )
 
         background.append(asyncio.create_task(_heartbeat(websocket)))
-        background.append(asyncio.create_task(_poll_updates(websocket)))
+        background.append(
+            asyncio.create_task(_poll_updates(websocket, [event["id"] for event in recent]))
+        )
 
         while True:
             raw = await websocket.receive_text()

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { forwardRef, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { formatDistanceToNow } from "date-fns";
 import { Search, Filter, RefreshCw, AlertTriangle, ChevronRight, X } from "lucide-react";
@@ -10,7 +10,8 @@ import type { CrisisEvent, EventType, SeverityLevel } from "@/types";
 import { EVENT_TYPE_ICONS, SEVERITY_COLORS } from "@/types";
 
 const ALL_EVENT_TYPES: EventType[] = [
-  "earthquake", "wildfire", "flood", "hurricane", "epidemic", "conflict", "volcanic", "tsunami",
+  "earthquake", "wildfire", "flood", "hurricane", "tornado", "tsunami", "volcanic", "drought",
+  "landslide", "conflict", "epidemic", "industrial", "unknown",
 ];
 
 export function EventFeed() {
@@ -18,6 +19,20 @@ export function EventFeed() {
   const { flyToEvent } = useMapStore();
   const [searchInput, setSearchInput] = useState("");
   const [showFilters, setShowFilters] = useState(false);
+  const setFiltersRef = useRef(setFilters);
+  setFiltersRef.current = setFilters;
+  const searchMounted = useRef(false);
+
+  useEffect(() => {
+    if (!searchMounted.current) {
+      searchMounted.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      setFiltersRef.current({ search_query: searchInput || undefined });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
   const { data, isLoading, refetch, isFetching } = useEvents(filters);
   const events = data?.items ?? [];
@@ -25,7 +40,6 @@ export function EventFeed() {
 
   const handleSearch = (v: string) => {
     setSearchInput(v);
-    setFilters({ search_query: v || undefined });
   };
 
   const handleEventClick = (event: CrisisEvent) => {
@@ -226,17 +240,18 @@ export function EventFeed() {
   );
 }
 
-function EventCard({ event, index, selected, onClick }: {
+const EventCard = forwardRef<HTMLDivElement, {
   event: CrisisEvent;
   index: number;
   selected: boolean;
   onClick: () => void;
-}) {
+}>(function EventCard({ event, index, selected, onClick }, ref) {
   const severity = event.severity_score;
   const severityColor = severity ? SEVERITY_COLORS[severity.severity_level as SeverityLevel] : "#6b7280";
 
   return (
     <motion.div
+      ref={ref}
       layout
       initial={{ opacity: 0, x: -8 }}
       animate={{ opacity: 1, x: 0 }}
@@ -289,7 +304,7 @@ function EventCard({ event, index, selected, onClick }: {
               {severity.score.toFixed(1)}
             </div>
           )}
-          {event.magnitude && (
+          {event.magnitude != null && (
             <span className="text-[9px] font-mono text-cr-dim">
               M{event.magnitude.toFixed(1)}
             </span>
@@ -299,7 +314,7 @@ function EventCard({ event, index, selected, onClick }: {
       </div>
     </motion.div>
   );
-}
+});
 
 function EventSkeleton() {
   return (

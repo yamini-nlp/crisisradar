@@ -1,52 +1,51 @@
-import asyncio
-from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
-from typing import Any, AsyncGenerator, Dict, Optional
+import os
+from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
 
+DEFAULT_DB_URL = "postgresql://crisisradar:crisisradar_secret@postgres:5432/crisisradar"
+DEFAULT_BROKER_URL = "amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar"
 
-@asynccontextmanager
-async def create_db_session(db_url: str) -> AsyncGenerator[AsyncSession, None]:
-    async_url = db_url.replace("postgresql://", "postgresql+asyncpg://").replace(
-        "postgresql+psycopg2://", "postgresql+asyncpg://"
-    )
-    engine = create_async_engine(async_url, pool_size=5, max_overflow=2)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with factory() as session:
-        try:
-            yield session
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            raise
-        finally:
-            await session.close()
-    await engine.dispose()
+CELERY_TASKS: dict[str, tuple[str, str]] = {
+    "usgs": ("app.workers.tasks.ingest_usgs", "ingestion"),
+    "nasa_eonet": ("app.workers.tasks.ingest_nasa_eonet", "ingestion"),
+    "reliefweb": ("app.workers.tasks.ingest_reliefweb", "ingestion"),
+    "score_events": ("app.workers.tasks.score_events", "ml"),
+    "cluster_events": ("app.workers.tasks.cluster_events", "ml"),
+    "check_alert_rules": ("app.workers.tasks.check_alert_rules", "alerts"),
+    "compute_data_quality": ("app.workers.tasks.compute_data_quality", "quality"),
+}
 
 
-async def run_ingestion(source: str, session: AsyncSession, since: Optional[datetime] = None) -> Dict[str, Any]:
-    if source == "usgs":
-        import sys
-        sys.path.insert(0, "/opt/airflow/plugins")
-        from crisisradar_backend_stub import fetch_usgs, upsert_events
-        events = await fetch_usgs(since=since)
-        inserted = await upsert_events(session, events)
-        return {"source": "usgs", "fetched": len(events), "inserted": inserted}
+def get_db_url() -> str:
+    url = os.environ.get("CRISISRADAR_DB_URL", DEFAULT_DB_URL)
+    return url.replace("postgresql+asyncpg://", "postgresql://")
 
-    elif source == "nasa_eonet":
-        from crisisradar_backend_stub import fetch_nasa_eonet, upsert_events
-        events = await fetch_nasa_eonet()
-        inserted = await upsert_events(session, events)
-        return {"source": "nasa_eonet", "fetched": len(events), "inserted": inserted}
 
-    elif source == "reliefweb":
-        from crisisradar_backend_stub import fetch_reliefweb, upsert_events
-        events = await fetch_reliefweb()
-        inserted = await upsert_events(session, events)
-        return {"source": "reliefweb", "fetched": len(events), "inserted": inserted}
+def create_sync_engine() -> Engine:
+    return create_engine(get_db_url(), pool_pre_ping=True)
 
-    return {"source": source, "fetched": 0, "inserted": 0}
+
+def get_celery_app():
+    from celery import Celery
+
+    broker_url = os.environ.get("CRISISRADAR_BROKER_URL", DEFAULT_BROKER_URL)
+    return Celery("crisisradar_airflow", broker=broker_url)
+
+
+def dispatch_task(key: str) -> dict[str, Any]:
+    if key not in CELERY_TASKS:
+        raise ValueError(f"Unknown CrisisRadar task: {key}")
+    task_name, queue = CELERY_TASKS[key]
+    result = get_celery_app().send_task(task_name, queue=queue)
+    return {"task": task_name, "queue": queue, "task_id": result.id, "queued": True}
+
+
+def run_ingestion(source: str) -> dict[str, Any]:
+    if source not in ("usgs", "nasa_eonet", "reliefweb"):
+        return {"source": source, "queued": False}
+    return {"source": source, **dispatch_task(source)}
 
 
 def format_duration(seconds: float) -> str:
@@ -58,5 +57,5 @@ def format_duration(seconds: float) -> str:
         return f"{seconds / 3600:.1f}h"
 
 
-def log_task_result(task_id: str, result: Dict[str, Any], duration: float) -> None:
+def log_task_result(task_id: str, result: dict[str, Any], duration: float) -> None:
     print(f"[{task_id}] Completed in {format_duration(duration)}: {result}")

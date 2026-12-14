@@ -24,32 +24,36 @@ export function useWebSocket() {
     if (ws.current?.readyState === WebSocket.OPEN) return;
 
     try {
-      ws.current = new WebSocket(WS_URL);
+      const socket = new WebSocket(WS_URL);
+      ws.current = socket;
 
-      ws.current.onopen = () => {
+      socket.onopen = () => {
+        if (ws.current !== socket) return;
         reconnectAttempts.current = 0;
         setConnected(true);
         addToast("Connected to live data stream", "info");
       };
 
-      ws.current.onmessage = (evt) => {
+      socket.onmessage = (evt) => {
+        if (ws.current !== socket) return;
         try {
           const msg: WSMessage = JSON.parse(evt.data);
           handleMessage(msg);
         } catch {
-          // ignore malformed messages
+          return;
         }
       };
 
-      ws.current.onclose = () => {
+      socket.onclose = () => {
+        if (ws.current !== socket) return;
         setConnected(false);
         if (!isUnmounting.current) {
           scheduleReconnect();
         }
       };
 
-      ws.current.onerror = () => {
-        ws.current?.close();
+      socket.onerror = () => {
+        socket.close();
       };
     } catch {
       scheduleReconnect();
@@ -130,7 +134,9 @@ export function useWebSocket() {
     return () => {
       isUnmounting.current = true;
       if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
-      ws.current?.close();
+      const socket = ws.current;
+      ws.current = null;
+      socket?.close();
     };
   }, []);
 

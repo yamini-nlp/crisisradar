@@ -37,9 +37,9 @@ class ApiClient {
       (r) => r,
       (err) => {
         if (err.response?.status === 401) {
+          this.token = null;
           if (typeof window !== "undefined") {
             localStorage.removeItem("cr_token");
-            window.location.href = "/login";
           }
         }
         return Promise.reject(err);

@@ -113,7 +113,7 @@ function ModelCard({ model, index }: { model: ModelVersion; index: number }) {
         </div>
         <div className="text-right text-[10px] font-mono text-cr-dim">
           <p>{model.training_samples.toLocaleString()} samples</p>
-          <p>{((model as any).training_duration_seconds ?? 0).toFixed(1)}s training</p>
+          <p>{(model.training_duration_seconds ?? 0).toFixed(1)}s training</p>
         </div>
       </div>
 
@@ -121,7 +121,7 @@ function ModelCard({ model, index }: { model: ModelVersion; index: number }) {
         <div className="mb-3">
           <p className="text-[9px] font-mono text-cr-dim uppercase tracking-widest mb-2">Performance Metrics</p>
           <div className="grid grid-cols-2 gap-2">
-            {Object.entries(model.metrics).map(([key, value]) => (
+            {Object.entries(model.metrics).filter(([, value]) => typeof value === "number").map(([key, value]) => (
               <MetricTile
                 key={key}
                 label={METRIC_LABELS[key] ?? key.toUpperCase()}

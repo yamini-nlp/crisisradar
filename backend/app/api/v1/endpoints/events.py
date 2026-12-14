@@ -10,7 +10,6 @@ from app.api.v1.schemas import (
     CrisisEventDetailSchema,
     CrisisEventListItemSchema,
     EscalationPredictionSchema,
-    EventFilterSchema,
     EventStatusEnum,
     PaginatedResponse,
 )
@@ -43,25 +42,6 @@ def _parse_datetime(value: str | None, name: str) -> datetime | None:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
-
-
-def _domain_bbox(filters: EventFilterSchema) -> DomainBBox | None:
-    if all(
-        v is not None
-        for v in [
-            filters.min_latitude,
-            filters.max_latitude,
-            filters.min_longitude,
-            filters.max_longitude,
-        ]
-    ):
-        return DomainBBox(
-            min_latitude=filters.min_latitude,
-            min_longitude=filters.min_longitude,
-            max_latitude=filters.max_latitude,
-            max_longitude=filters.max_longitude,
-        )
-    return None
 
 
 @router.get("", response_model=PaginatedResponse, summary="List crisis events")

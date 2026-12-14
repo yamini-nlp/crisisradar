@@ -217,23 +217,30 @@ services:
     restart: unless-stopped
     environment:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow_secret@airflow-db:5432/airflow
-      AIRFLOW__CELERY__BROKER_URL: amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar
-      AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow_secret@airflow-db:5432/airflow
-      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-Wy4ld7N_SV2iMEMpGJEU5ESS3eAvzHAjgkqGmjT3lm0=}
       AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:-crisisradar_airflow_secret}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      _PIP_ADDITIONAL_REQUIREMENTS: numpy scikit-learn==1.5.2
       CRISISRADAR_DB_URL: postgresql://crisisradar:crisisradar_secret@postgres:5432/crisisradar
       CRISISRADAR_API_URL: http://backend:8000
+      CRISISRADAR_BROKER_URL: amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar
+      CRISISRADAR_ML_MODEL_DIR: /opt/airflow/ml_models
     volumes:
       - ./airflow/dags:/opt/airflow/dags
       - ./airflow/plugins:/opt/airflow/plugins
       - airflow_logs:/opt/airflow/logs
-    command: webserver
+      - ml_models:/opt/airflow/ml_models
+    command: >
+      bash -c "airflow db migrate &&
+      (airflow users create --username admin --password ${AIRFLOW_ADMIN_PASSWORD:-admin} --firstname CrisisRadar --lastname Admin --role Admin --email admin@crisisradar.io || true) &&
+      exec airflow webserver"
     ports:
       - "8080:8080"
     depends_on:
       airflow-db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: [ "CMD", "curl", "--fail", "http://localhost:8080/health" ]
@@ -251,19 +258,23 @@ services:
     restart: unless-stopped
     environment:
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow_secret@airflow-db:5432/airflow
-      AIRFLOW__CELERY__BROKER_URL: amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar
-      AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow_secret@airflow-db:5432/airflow
-      AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-Wy4ld7N_SV2iMEMpGJEU5ESS3eAvzHAjgkqGmjT3lm0=}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      _PIP_ADDITIONAL_REQUIREMENTS: numpy scikit-learn==1.5.2
       CRISISRADAR_DB_URL: postgresql://crisisradar:crisisradar_secret@postgres:5432/crisisradar
+      CRISISRADAR_BROKER_URL: amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar
+      CRISISRADAR_ML_MODEL_DIR: /opt/airflow/ml_models
     volumes:
       - ./airflow/dags:/opt/airflow/dags
       - ./airflow/plugins:/opt/airflow/plugins
       - airflow_logs:/opt/airflow/logs
+      - ml_models:/opt/airflow/ml_models
     command: scheduler
     depends_on:
-      airflow-db:
+      airflow-webserver:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     networks:
       - cr_network

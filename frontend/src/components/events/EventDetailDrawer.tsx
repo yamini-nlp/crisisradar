@@ -49,6 +49,7 @@ export function EventDetailDrawer() {
                 prediction={prediction ?? event.escalation_prediction ?? null}
                 similar={similar ?? []}
                 onClose={() => setSelectedEventId(null)}
+                setSelectedEventId={setSelectedEventId}
               />
             ) : (
               <div className="flex items-center justify-center h-full text-cr-muted">
@@ -62,11 +63,12 @@ export function EventDetailDrawer() {
   );
 }
 
-function DrawerContent({ event, prediction, similar, onClose }: {
+function DrawerContent({ event, prediction, similar, onClose, setSelectedEventId }: {
   event: import("@/types").CrisisEvent;
   prediction: import("@/types").EscalationPrediction | null;
   similar: import("@/types").CrisisEvent[];
   onClose: () => void;
+  setSelectedEventId: (id: string | null) => void;
 }) {
   const severity = event.severity_score;
   const severityColor = severity ? SEVERITY_COLORS[severity.severity_level as SeverityLevel] : "#6b7280";
@@ -188,11 +190,11 @@ function DrawerContent({ event, prediction, similar, onClose }: {
           <div className="grid grid-cols-2 gap-3">
             <DetailItem label="Location" value={event.location_name || "Unknown"} />
             <DetailItem label="Country" value={event.country_code || "—"} />
-            {event.magnitude && <DetailItem label="Magnitude" value={`${event.magnitude.toFixed(1)} ${event.magnitude_unit}`} />}
-            {event.affected_population && <DetailItem label="Affected Pop." value={event.affected_population.toLocaleString()} />}
-            {event.casualty_count && <DetailItem label="Casualties" value={event.casualty_count.toLocaleString()} />}
-            {event.displacement_count && <DetailItem label="Displaced" value={event.displacement_count.toLocaleString()} />}
-            {event.affected_area_km2 && <DetailItem label="Area (km²)" value={event.affected_area_km2.toLocaleString()} />}
+            {event.magnitude != null && <DetailItem label="Magnitude" value={`${event.magnitude.toFixed(1)} ${event.magnitude_unit}`} />}
+            {event.affected_population != null && <DetailItem label="Affected Pop." value={event.affected_population.toLocaleString()} />}
+            {event.casualty_count != null && <DetailItem label="Casualties" value={event.casualty_count.toLocaleString()} />}
+            {event.displacement_count != null && <DetailItem label="Displaced" value={event.displacement_count.toLocaleString()} />}
+            {event.affected_area_km2 != null && <DetailItem label="Area (km²)" value={event.affected_area_km2.toLocaleString()} />}
             <DetailItem label="Confidence" value={`${(event.confidence_score * 100).toFixed(0)}%`} />
           </div>
         </Section>
@@ -258,7 +260,7 @@ function DrawerContent({ event, prediction, similar, onClose }: {
           <Section icon={<BarChart2 className="w-3.5 h-3.5" />} title="Similar Historical Events">
             <div className="space-y-2">
               {similar.slice(0, 5).map((e) => (
-                <div key={e.id} className="flex items-center gap-2 p-2 bg-cr-deep rounded-sm border border-cr hover:border-cr-bright transition-colors cursor-pointer group">
+                <div key={e.id} onClick={() => setSelectedEventId(e.id)} className="flex items-center gap-2 p-2 bg-cr-deep rounded-sm border border-cr hover:border-cr-bright transition-colors cursor-pointer group">
                   <span className="text-sm">{EVENT_TYPE_ICONS[e.event_type]}</span>
                   <div className="flex-1 min-w-0">
                     <p className="text-[10px] font-mono text-cr-muted truncate group-hover:text-cr-text transition-colors">

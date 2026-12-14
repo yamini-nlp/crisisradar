@@ -9,6 +9,27 @@ import type { CrisisEvent } from "@/types";
 import { SEVERITY_COLORS, EVENT_TYPE_ICONS } from "@/types";
 import type { SeverityLevel } from "@/types";
 
+const scriptLoads = new Map<string, Promise<boolean>>();
+
+function loadScriptOnce(src: string): Promise<boolean> {
+  const existing = scriptLoads.get(src);
+  if (existing) return existing;
+  const promise = new Promise<boolean>((resolve) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.onload = () => resolve(true);
+    script.onerror = () => {
+      script.remove();
+      scriptLoads.delete(src);
+      resolve(false);
+    };
+    document.head.appendChild(script);
+  });
+  scriptLoads.set(src, promise);
+  return promise;
+}
+
 function getSeverityColor(event: CrisisEvent): string {
   if (!event.severity_score) return "#6b7280";
   return SEVERITY_COLORS[event.severity_score.severity_level as SeverityLevel] ?? "#6b7280";
@@ -57,20 +78,18 @@ export function CrisisMap() {
       if (typeof window === "undefined") return;
 
       if (!(window as any).L) {
-        const link = document.createElement("link");
-        link.rel = "stylesheet";
-        link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-        document.head.appendChild(link);
+        if (!document.querySelector('link[href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"]')) {
+          const link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+          document.head.appendChild(link);
+        }
 
-        await new Promise<void>((resolve) => {
-          const script = document.createElement("script");
-          script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-          script.onload = () => resolve();
-          document.head.appendChild(script);
-        });
+        await loadScriptOnce("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js");
       }
 
       const L = (window as any).L;
+      if (!L) return;
       if (cancelled || !mapContainer.current || mapRef.current) return;
 
       const map = L.map(mapContainer.current, {
@@ -257,17 +276,13 @@ export function CrisisMap() {
 
     if (!showHeatmap || events.length === 0) return;
 
+    let cancelled = false;
+
     const loadHeat = async () => {
       if (!(L as any).heatLayer) {
-        await new Promise<void>((resolve) => {
-          const s = document.createElement("script");
-          s.src = "https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js";
-          s.onload = () => resolve();
-          s.onerror = () => resolve();
-          document.head.appendChild(s);
-        });
+        await loadScriptOnce("https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js");
       }
-      if (!(L as any).heatLayer || !mapRef.current) return;
+      if (cancelled || !(L as any).heatLayer || !mapRef.current) return;
 
       const points = events
         .filter((e) => e.location)
@@ -295,6 +310,10 @@ export function CrisisMap() {
     };
 
     loadHeat();
+
+    return () => {
+      cancelled = true;
+    };
   }, [showHeatmap, events, mapReady]);
 
   const handleZoom = (dir: "in" | "out") => {

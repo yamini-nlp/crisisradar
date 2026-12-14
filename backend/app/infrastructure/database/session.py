@@ -71,3 +71,4 @@ async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with get_db_session() as session:
         yield session
+

@@ -1,37 +1,48 @@
-FROM node:20-alpine AS base
+FROM python:3.12-slim AS base
 
-FROM base AS dependencies
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
-FROM base AS builder
 WORKDIR /app
-COPY --from=dependencies /app/node_modules ./node_modules
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        curl \
+        libgeos-dev \
+        libproj-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt ./
+RUN pip install -r requirements.txt \
+    && python -m spacy download en_core_web_sm
+
+FROM base AS development
+
+COPY requirements-dev.txt ./
+RUN pip install -r requirements-dev.txt
+
 COPY . .
 
-ENV NEXT_TELEMETRY_DISABLED=1
-ENV NODE_ENV=production
+EXPOSE 8000
 
-RUN npm run build
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
-FROM base AS runner
-WORKDIR /app
+FROM base AS production
 
-ENV NODE_ENV=production
-ENV NEXT_TELEMETRY_DISABLED=1
+RUN groupadd --system --gid 1001 appgroup \
+    && useradd --system --uid 1001 --gid appgroup --home-dir /app appuser
 
-RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 nextjs
+COPY --chown=appuser:appgroup . .
 
-RUN mkdir -p ./public
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+RUN mkdir -p /app/ml/models /app/ml/feature_store \
+    && cp -n /app/ml_models/*.pkl /app/ml/models/ \
+    && chown -R appuser:appgroup /app/ml \
+    && chmod -R a+rwX /app/ml
 
-USER nextjs
+USER appuser
 
-EXPOSE 3000
-ENV PORT=3000
-ENV HOSTNAME="0.0.0.0"
+EXPOSE 8000
 
-CMD ["node", "server.js"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

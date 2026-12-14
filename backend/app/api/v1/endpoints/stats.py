@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -36,7 +36,7 @@ quality_router = APIRouter(prefix="/quality", tags=["Data Quality"])
 
 @stats_router.get("", response_model=EventStatsSchema, summary="Global statistics")
 async def get_stats(db: AsyncSession = Depends(get_db)):
-    now = datetime.utcnow()
+    now = datetime.now(UTC)
     day_ago = now - timedelta(days=1)
     week_ago = now - timedelta(days=7)
 
@@ -126,12 +126,12 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
 
 @stats_router.get("/trends", summary="Temporal trend analysis")
 async def get_trends(
-    interval: str = Query("day", regex="^(hour|day|week|month)$"),
+    interval: str = Query("day", pattern="^(hour|day|week|month)$"),
     event_type: str | None = Query(None),
     days: int = Query(30, ge=1, le=365),
     db: AsyncSession = Depends(get_db),
 ):
-    end = datetime.utcnow()
+    end = datetime.now(UTC)
     start = end - timedelta(days=days)
 
     trunc_map = {"hour": "hour", "day": "day", "week": "week", "month": "month"}
@@ -277,14 +277,17 @@ async def list_alerts(
             "id": str(a.id),
             "rule_id": str(a.rule_id),
             "event_id": str(a.event_id) if a.event_id else None,
+            "cluster_id": str(a.cluster_id) if a.cluster_id else None,
             "title": a.title,
             "message": a.message,
             "severity": a.severity,
             "triggered_at": a.triggered_at.isoformat(),
+            "delivered_at": a.delivered_at.isoformat() if a.delivered_at else None,
             "delivery_status": a.delivery_status,
-            "acknowledged": a.acknowledged,
+            "acknowledged": bool(a.acknowledged),
             "acknowledged_by": a.acknowledged_by,
-            "reasoning": a.reasoning,
+            "acknowledged_at": a.acknowledged_at.isoformat() if a.acknowledged_at else None,
+            "reasoning": a.reasoning or {},
         }
         for a in alerts
     ]
@@ -342,7 +345,7 @@ async def acknowledge_alert(
         raise HTTPException(status_code=404, detail="Alert not found")
     alert.acknowledged = True
     alert.acknowledged_by = acknowledged_by
-    alert.acknowledged_at = datetime.utcnow()
+    alert.acknowledged_at = datetime.now(UTC)
     await db.flush()
     return {"id": str(alert.id), "acknowledged": True}
 
@@ -362,6 +365,7 @@ async def list_models(db: AsyncSession = Depends(get_db)):
             "metrics": m.metrics,
             "feature_importance": m.feature_importance,
             "training_samples": m.training_samples,
+            "training_duration_seconds": m.training_duration_seconds or 0.0,
             "is_active": m.is_active,
             "created_at": m.created_at.isoformat(),
             "deployed_at": m.deployed_at.isoformat() if m.deployed_at else None,
@@ -409,6 +413,7 @@ async def get_quality(db: AsyncSession = Depends(get_db)):
             "last_successful_fetch": sh.last_successful_fetch.isoformat()
             if sh.last_successful_fetch
             else None,
+            "last_failed_fetch": sh.last_failed_fetch.isoformat() if sh.last_failed_fetch else None,
             "error_message": sh.error_message,
             "checked_at": sh.checked_at.isoformat(),
         }

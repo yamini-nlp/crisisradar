@@ -389,7 +389,8 @@ class CrisisEventRepository(ICrisisEventRepository):
             update_columns = {
                 column: stmt.excluded[column]
                 for column in batch[0]
-                if column not in ("id", "external_id", "source", "ingested_at", "location")
+                if column
+                not in ("id", "external_id", "source", "ingested_at", "location", "cluster_id")
             }
             update_columns["location"] = func.coalesce(stmt.excluded.location, EventModel.location)
             stmt = stmt.on_conflict_do_update(
@@ -399,4 +400,3 @@ class CrisisEventRepository(ICrisisEventRepository):
             inserted += sum(1 for row in result if row.inserted)
         await self._session.flush()
         return inserted
-        

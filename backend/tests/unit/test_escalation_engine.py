@@ -1,6 +1,7 @@
-import pytest
 from datetime import datetime
 from uuid import uuid4
+
+import pytest
 
 from app.domain.entities.crisis_event import (
     CrisisEvent,
@@ -19,9 +20,13 @@ def engine():
     return EscalationForecastingEngine()
 
 
-def _make_event(event_type: EventType = EventType.EARTHQUAKE, magnitude: float = 6.5,
-                severity_score: float = 7.0, casualty_count: int = None,
-                country_code: str = "JP") -> CrisisEvent:
+def _make_event(
+    event_type: EventType = EventType.EARTHQUAKE,
+    magnitude: float = 6.5,
+    severity_score: float = 7.0,
+    casualty_count: int | None = None,
+    country_code: str = "JP",
+) -> CrisisEvent:
     event = CrisisEvent(
         id=uuid4(),
         external_id="ep_test_001",
@@ -144,10 +149,28 @@ async def test_mass_casualty_increases_probability(engine):
 
 
 @pytest.mark.asyncio
-async def test_shap_values_returned(engine):
+async def test_rule_based_path_does_not_report_shap_values(engine):
     event = _make_event()
     result = await engine.predict(event)
-    assert isinstance(result.shap_values, dict)
+    assert result.shap_values == {}
+    assert all(f["method"] == "rule_based_additive_contribution" for f in result.top_factors)
+    assert all("shap_value" not in f for f in result.top_factors)
+
+
+@pytest.mark.asyncio
+async def test_rule_contributions_sum_to_probability(engine):
+    event = _make_event(severity_score=6.0, casualty_count=200)
+    result = await engine.predict(event)
+    total = sum(f["contribution"] for f in result.top_factors)
+    assert abs(total - result.probability_7d) < 0.01
+
+
+@pytest.mark.asyncio
+async def test_zero_contribution_features_are_omitted(engine):
+    event = _make_event(event_type=EventType.EARTHQUAKE, casualty_count=None)
+    result = await engine.predict(event)
+    assert all(f["contribution"] != 0 for f in result.top_factors)
+    assert all(f["direction"] == "increases" for f in result.top_factors)
 
 
 @pytest.mark.asyncio
@@ -200,6 +223,8 @@ async def test_no_severity_score_event(engine):
 
 @pytest.mark.asyncio
 async def test_conflict_high_probability(engine):
-    event = _make_event(event_type=EventType.CONFLICT, magnitude=None, severity_score=7.5, country_code="YE")
+    event = _make_event(
+        event_type=EventType.CONFLICT, magnitude=None, severity_score=7.5, country_code="YE"
+    )
     result = await engine.predict(event)
     assert result.probability_7d > 0.3

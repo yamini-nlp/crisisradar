@@ -4,6 +4,10 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS btree_gin;
 
-ALTER DATABASE crisisradar SET timezone TO 'UTC';
+DO $$
+BEGIN
+    EXECUTE format('ALTER DATABASE %I SET timezone TO ''UTC''', current_database());
+END
+$$;
 
 CREATE SCHEMA IF NOT EXISTS crisisradar;

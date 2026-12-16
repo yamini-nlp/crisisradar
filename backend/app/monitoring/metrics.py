@@ -18,68 +18,38 @@ HTTP_REQUEST_DURATION = Histogram(
     buckets=[0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0],
 )
 
-EVENTS_INGESTED_TOTAL = Counter(
-    "crisisradar_events_ingested_total",
-    "Total crisis events ingested",
-    ["source"],
-)
-
-INGESTION_ERRORS_TOTAL = Counter(
-    "crisisradar_ingestion_errors_total",
-    "Total ingestion errors by source",
-    ["source", "error_type"],
-)
-
-INGESTION_DURATION = Histogram(
-    "crisisradar_ingestion_duration_seconds",
-    "Ingestion task duration",
-    ["source"],
-    buckets=[1.0, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0],
-)
-
-EVENTS_SCORED_TOTAL = Counter(
-    "crisisradar_events_scored_total",
-    "Total events that received severity scores",
-)
-
-PREDICTIONS_MADE_TOTAL = Counter(
-    "crisisradar_predictions_made_total",
-    "Total escalation predictions computed",
-)
-
-ANOMALIES_DETECTED_TOTAL = Counter(
-    "crisisradar_anomalies_detected_total",
-    "Total anomalies detected",
-    ["anomaly_type"],
-)
-
-ML_SCORING_DURATION = Histogram(
-    "crisisradar_ml_scoring_duration_seconds",
-    "Time to compute ML severity score for a single event",
-    buckets=[0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0],
-)
-
 WEBSOCKET_CONNECTIONS_ACTIVE = Gauge(
     "crisisradar_websocket_connections_active",
-    "Number of active WebSocket connections",
+    "Number of authenticated active WebSocket connections",
 )
 
 WEBSOCKET_MESSAGES_SENT = Counter(
     "crisisradar_websocket_messages_sent_total",
-    "Total WebSocket messages broadcast",
+    "Total WebSocket messages sent to clients",
     ["message_type"],
 )
 
-ALERTS_TRIGGERED_TOTAL = Counter(
-    "crisisradar_alerts_triggered_total",
-    "Total alerts triggered",
-    ["severity", "rule_type"],
+ACTIVE_EVENTS_GAUGE = Gauge(
+    "crisisradar_active_events",
+    "Current count of active crisis events",
+    ["event_type"],
 )
 
-ALERTS_DELIVERED_TOTAL = Counter(
-    "crisisradar_alerts_delivered_total",
-    "Total alerts successfully delivered",
-    ["channel"],
+EVENTS_INGESTED_24H = Gauge(
+    "crisisradar_events_ingested_24h",
+    "Events newly ingested in the last 24 hours",
+    ["source"],
+)
+
+INGESTION_JOBS_24H = Gauge(
+    "crisisradar_ingestion_jobs_24h",
+    "Ingestion jobs started in the last 24 hours by outcome",
+    ["source", "status"],
+)
+
+CLUSTER_COUNT = Gauge(
+    "crisisradar_cluster_count",
+    "Number of active geospatial clusters",
 )
 
 CIRCUIT_BREAKER_OPEN = Gauge(
@@ -96,56 +66,26 @@ SOURCE_CONSECUTIVE_FAILURES = Gauge(
 
 SOURCE_RESPONSE_TIME_MS = Gauge(
     "crisisradar_source_response_time_ms",
-    "Average response time in ms per source",
+    "Last observed source response time in ms",
     ["source"],
 )
 
 DATA_QUALITY_SCORE = Gauge(
     "crisisradar_data_quality_score",
-    "Data quality score per source (0.0-1.0)",
+    "Latest data quality score per source (0.0-1.0)",
     ["source", "dimension"],
 )
 
-ACTIVE_EVENTS_GAUGE = Gauge(
-    "crisisradar_active_events",
-    "Current count of active crisis events",
-    ["event_type"],
+UNACKNOWLEDGED_ALERTS = Gauge(
+    "crisisradar_unacknowledged_alerts",
+    "Unacknowledged alerts by severity",
+    ["severity"],
 )
 
-CLUSTER_COUNT = Gauge(
-    "crisisradar_cluster_count",
-    "Number of active geospatial clusters",
-)
-
-DB_QUERY_DURATION = Histogram(
-    "crisisradar_db_query_duration_seconds",
-    "Database query duration",
-    ["operation", "table"],
-    buckets=[0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0],
-)
-
-CACHE_HITS_TOTAL = Counter(
-    "crisisradar_cache_hits_total",
-    "Total Redis cache hits",
-    ["cache_key_prefix"],
-)
-
-CACHE_MISSES_TOTAL = Counter(
-    "crisisradar_cache_misses_total",
-    "Total Redis cache misses",
-    ["cache_key_prefix"],
-)
-
-MODEL_DRIFT_SCORE = Gauge(
-    "crisisradar_model_drift_score",
-    "ML model drift score (0.0 = no drift, 1.0 = severe drift)",
-    ["model_name"],
-)
-
-NLP_PROCESSING_DURATION = Histogram(
-    "crisisradar_nlp_processing_duration_seconds",
-    "NLP processing duration per event",
-    buckets=[0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0],
+ANOMALIES_7D = Gauge(
+    "crisisradar_anomalies_7d",
+    "Anomalies detected in the last 7 days by type",
+    ["anomaly_type"],
 )
 
 
@@ -154,28 +94,6 @@ def initialize_app_info(version: str, environment: str) -> None:
         {
             "version": version,
             "environment": environment,
-            "python_runtime": "3.12",
             "framework": "fastapi",
         }
     )
-
-
-def record_ingestion(source: str, count: int, duration_seconds: float, success: bool) -> None:
-    if success:
-        EVENTS_INGESTED_TOTAL.labels(source=source).inc(count)
-    INGESTION_DURATION.labels(source=source).observe(duration_seconds)
-
-
-def record_source_health(source: str, is_open: bool, failures: int, response_ms: float) -> None:
-    CIRCUIT_BREAKER_OPEN.labels(source=source).set(1.0 if is_open else 0.0)
-    SOURCE_CONSECUTIVE_FAILURES.labels(source=source).set(failures)
-    SOURCE_RESPONSE_TIME_MS.labels(source=source).set(response_ms)
-
-
-def record_data_quality(
-    source: str, completeness: float, freshness: float, consistency: float, validity: float
-) -> None:
-    DATA_QUALITY_SCORE.labels(source=source, dimension="completeness").set(completeness)
-    DATA_QUALITY_SCORE.labels(source=source, dimension="freshness").set(freshness)
-    DATA_QUALITY_SCORE.labels(source=source, dimension="consistency").set(consistency)
-    DATA_QUALITY_SCORE.labels(source=source, dimension="validity").set(validity)

@@ -129,23 +129,6 @@ class NLPSummary:
 
 
 @dataclass
-class DataQualityMetric:
-    id: UUID = field(default_factory=uuid4)
-    source: IngestionSource = IngestionSource.USGS
-    completeness_score: float = 1.0
-    freshness_score: float = 1.0
-    consistency_score: float = 1.0
-    validity_score: float = 1.0
-    overall_score: float = 1.0
-    record_count: int = 0
-    null_rate: float = 0.0
-    duplicate_rate: float = 0.0
-    schema_drift_detected: bool = False
-    measured_at: datetime = field(default_factory=datetime.utcnow)
-    details: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
 class CrisisEvent:
     id: UUID = field(default_factory=uuid4)
     external_id: str = ""
@@ -176,72 +159,3 @@ class CrisisEvent:
     nlp_summary: NLPSummary | None = None
     tags: list[str] = field(default_factory=list)
     cluster_id: UUID | None = None
-
-
-@dataclass
-class AlertRule:
-    id: UUID = field(default_factory=uuid4)
-    name: str = ""
-    description: str = ""
-    rule_type: str = "threshold"
-    conditions: dict[str, Any] = field(default_factory=dict)
-    notification_channels: list[str] = field(default_factory=list)
-    webhook_url: str | None = None
-    email_recipients: list[str] = field(default_factory=list)
-    slack_channel: str | None = None
-    is_active: bool = True
-    cooldown_minutes: int = 60
-    created_by: str = ""
-    created_at: datetime = field(default_factory=datetime.utcnow)
-    updated_at: datetime = field(default_factory=datetime.utcnow)
-
-
-@dataclass
-class Alert:
-    id: UUID = field(default_factory=uuid4)
-    rule_id: UUID = field(default_factory=uuid4)
-    event_id: UUID | None = None
-    cluster_id: UUID | None = None
-    title: str = ""
-    message: str = ""
-    severity: SeverityLevel = SeverityLevel.LOW
-    triggered_at: datetime = field(default_factory=datetime.utcnow)
-    delivered_at: datetime | None = None
-    delivery_status: str = "pending"
-    delivery_attempts: int = 0
-    reasoning: dict[str, Any] = field(default_factory=dict)
-    acknowledged: bool = False
-    acknowledged_by: str | None = None
-    acknowledged_at: datetime | None = None
-
-
-@dataclass
-class ModelVersion:
-    id: UUID = field(default_factory=uuid4)
-    model_name: str = ""
-    version: str = ""
-    model_type: str = ""
-    metrics: dict[str, float] = field(default_factory=dict)
-    feature_importance: dict[str, float] = field(default_factory=dict)
-    training_samples: int = 0
-    training_duration_seconds: float = 0.0
-    is_active: bool = False
-    artifact_path: str = ""
-    created_at: datetime = field(default_factory=datetime.utcnow)
-    deployed_at: datetime | None = None
-    parameters: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class SourceHealth:
-    id: UUID = field(default_factory=uuid4)
-    source: IngestionSource = IngestionSource.USGS
-    is_healthy: bool = True
-    last_successful_fetch: datetime | None = None
-    last_failed_fetch: datetime | None = None
-    consecutive_failures: int = 0
-    average_response_ms: float = 0.0
-    events_ingested_24h: int = 0
-    circuit_breaker_open: bool = False
-    checked_at: datetime = field(default_factory=datetime.utcnow)
-    error_message: str | None = None

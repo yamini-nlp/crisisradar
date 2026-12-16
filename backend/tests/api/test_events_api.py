@@ -1,3 +1,4 @@
+import os
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -14,7 +15,7 @@ pytestmark = pytest.mark.asyncio(loop_scope="session")
 def auth_token():
     from app.api.v1.endpoints.auth import create_access_token
 
-    return create_access_token({"sub": "admin", "role": "admin"})
+    return create_access_token({"sub": os.environ["ADMIN_USERNAME"], "role": "admin"})
 
 
 @pytest.fixture
@@ -54,7 +55,10 @@ async def test_docs_available(client):
 async def test_login_success(client):
     response = await client.post(
         "/api/v1/auth/login",
-        json={"username": "admin", "password": "crisisradar_admin"},
+        json={
+            "username": os.environ["ADMIN_USERNAME"],
+            "password": os.environ["ADMIN_PASSWORD"],
+        },
     )
     assert response.status_code == 200
     data = response.json()
@@ -66,7 +70,7 @@ async def test_login_success(client):
 async def test_login_invalid_credentials(client):
     response = await client.post(
         "/api/v1/auth/login",
-        json={"username": "admin", "password": "wrong_password"},
+        json={"username": os.environ["ADMIN_USERNAME"], "password": "wrong_password"},
     )
     assert response.status_code == 401
     data = response.json()
@@ -77,7 +81,7 @@ async def test_me_endpoint_authenticated(client, auth_headers):
     response = await client.get("/api/v1/auth/me", headers=auth_headers)
     assert response.status_code == 200
     data = response.json()
-    assert data["username"] == "admin"
+    assert data["username"] == os.environ["ADMIN_USERNAME"]
     assert data["role"] == "admin"
 
 
@@ -135,16 +139,10 @@ async def test_event_not_found(client, auth_headers):
         assert "not found" in response.json()["detail"].lower()
 
 
-async def test_stats_endpoint(client, auth_headers):
-    with patch("app.api.v1.endpoints.stats.stats_router") as _:
-        response = await client.get("/api/v1/stats", headers=auth_headers)
-        assert response.status_code in (200, 500)
-
-
 async def test_api_key_authentication(client):
     response = await client.get(
         "/api/v1/auth/me",
-        headers={"X-API-Key": "cr_demo_key_1234567890abcdef"},
+        headers={"X-API-Key": os.environ["API_KEYS"]},
     )
     assert response.status_code == 200
     data = response.json()
@@ -159,22 +157,67 @@ async def test_invalid_api_key(client):
     assert response.status_code == 401
 
 
-async def test_create_alert_rule(client, auth_headers):
-    with patch("app.api.v1.endpoints.stats.alerts_router") as _:
+PROTECTED_REQUESTS = [
+    ("GET", "/api/v1/events"),
+    ("GET", f"/api/v1/events/{uuid4()}"),
+    ("GET", f"/api/v1/events/{uuid4()}/predictions"),
+    ("GET", f"/api/v1/events/{uuid4()}/similar"),
+    ("GET", "/api/v1/stats"),
+    ("GET", "/api/v1/stats/trends"),
+    ("GET", "/api/v1/clusters"),
+    ("GET", "/api/v1/anomalies"),
+    ("GET", "/api/v1/alerts"),
+    ("POST", "/api/v1/alerts/rules"),
+    ("PATCH", f"/api/v1/alerts/{uuid4()}/acknowledge"),
+    ("GET", "/api/v1/models"),
+    ("GET", "/api/v1/quality"),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), PROTECTED_REQUESTS)
+async def test_protected_routes_reject_anonymous(client, method, path):
+    response = await client.request(method, path, json={} if method == "POST" else None)
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), PROTECTED_REQUESTS)
+async def test_protected_routes_reject_bad_token(client, method, path):
+    response = await client.request(
+        method, path, headers={"Authorization": "Bearer not-a-real-token"}
+    )
+    assert response.status_code == 401
+
+
+async def test_token_for_unknown_user_rejected(client):
+    from app.api.v1.endpoints.auth import create_access_token
+
+    token = create_access_token({"sub": "ghost", "role": "admin"})
+    response = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401
+
+
+async def test_no_default_credentials_accepted(client):
+    for username, password in (("admin", "crisisradar_admin"), ("analyst", "crisisradar_analyst")):
         response = await client.post(
-            "/api/v1/alerts/rules",
-            json={
-                "name": "Test Alert Rule",
-                "description": "Alert when severity >= 7",
-                "rule_type": "threshold",
-                "conditions": {"min_severity": 7.0},
-                "notification_channels": ["email"],
-                "email_recipients": ["test@example.com"],
-                "cooldown_minutes": 60,
-            },
-            headers=auth_headers,
+            "/api/v1/auth/login", json={"username": username, "password": password}
         )
-        assert response.status_code in (201, 500)
+        assert response.status_code == 401
+
+
+async def test_demo_api_key_rejected(client):
+    response = await client.get(
+        "/api/v1/auth/me", headers={"X-API-Key": "cr_demo_key_1234567890abcdef"}
+    )
+    assert response.status_code == 401
+
+
+async def test_create_alert_rule_validation(client, auth_headers):
+    response = await client.post(
+        "/api/v1/alerts/rules",
+        json={"name": "bad", "conditions": {"min_severity": 42}},
+        headers=auth_headers,
+    )
+    assert response.status_code == 422
 
 
 async def test_security_headers_present(client):

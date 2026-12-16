@@ -5,7 +5,6 @@ __pycache__/
 *.pyo
 .pytest_cache/
 *.egg-info/
-.mypy_cache/
 .ruff_cache/
 
 .env
@@ -15,12 +14,11 @@ backend/.env
 **/*.pkl
 !backend/ml_models/*.pkl
 
-infrastructure/nginx/ssl/*.pem
-
 node_modules/
 frontend/.next/
 frontend/coverage/
 *.tsbuildinfo
+frontend/next-env.d.ts
 npm-debug.log*
 
 .DS_Store

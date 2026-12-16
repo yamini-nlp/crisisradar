@@ -34,9 +34,13 @@ async def _ingest_source(
     job_type: str,
     fetch: Callable[[], Awaitable[list[CrisisEvent]]],
 ) -> dict[str, Any]:
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
-    from app.infrastructure.database.models.orm_models import IngestionJobModel, SourceHealthModel
+    from app.infrastructure.database.models.orm_models import (
+        EventModel,
+        IngestionJobModel,
+        SourceHealthModel,
+    )
     from app.infrastructure.database.repositories.crisis_event_repository import (
         CrisisEventRepository,
     )
@@ -73,6 +77,13 @@ async def _ingest_source(
                 health = SourceHealthModel(source=source)
                 db.add(health)
             now = datetime.now(UTC)
+            ingested_result = await db.execute(
+                select(func.count(EventModel.id)).where(
+                    EventModel.source == source,
+                    EventModel.ingested_at >= now - timedelta(hours=24),
+                )
+            )
+            health.events_ingested_24h = ingested_result.scalar() or 0
             health.is_healthy = True
             health.last_successful_fetch = now
             health.consecutive_failures = 0

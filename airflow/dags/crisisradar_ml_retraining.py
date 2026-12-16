@@ -5,10 +5,11 @@ import time
 import uuid
 from datetime import datetime, timedelta
 
-from airflow import DAG
 from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import PythonOperator
 from airflow.utils.trigger_rule import TriggerRule
+
+from airflow import DAG
 
 sys.path.insert(0, "/opt/airflow/plugins")
 

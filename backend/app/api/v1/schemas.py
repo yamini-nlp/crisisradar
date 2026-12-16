@@ -1,9 +1,9 @@
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class EventTypeEnum(StrEnum):
@@ -143,122 +143,32 @@ class CrisisEventDetailSchema(CrisisEventListItemSchema):
     updated_at: datetime
 
 
-class CrisisClusterSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    cluster_label: int
-    centroid: GeoPointSchema
-    event_count: int
-    radius_km: float
-    dominant_event_type: EventTypeEnum
-    average_severity: float
-    bounding_box: dict[str, float] | None = None
-    created_at: datetime
-    updated_at: datetime
-
-
-class AnomalyListItemSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    event_id: UUID
-    anomaly_score: float
-    is_anomaly: bool
-    anomaly_type: str
-    description: str
-    detected_at: datetime
-    contributing_features: dict[str, float] = Field(default_factory=dict)
-
-
-class AlertSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    rule_id: UUID
-    event_id: UUID | None = None
-    cluster_id: UUID | None = None
-    title: str
-    message: str
-    severity: SeverityLevelEnum
-    triggered_at: datetime
-    delivered_at: datetime | None = None
-    delivery_status: str
-    acknowledged: bool
-    acknowledged_by: str | None = None
-    acknowledged_at: datetime | None = None
-    reasoning: dict[str, Any] = Field(default_factory=dict)
-
-
 class AlertRuleCreateSchema(BaseModel):
     name: str = Field(min_length=1, max_length=255)
-    description: str = Field(default="")
-    rule_type: str = Field(default="threshold")
+    description: str = Field(default="", max_length=2000)
+    rule_type: Literal["threshold"] = "threshold"
     conditions: dict[str, Any] = Field(default_factory=dict)
-    notification_channels: list[str] = Field(default_factory=list)
+    notification_channels: list[Literal["email", "webhook", "slack"]] = Field(default_factory=list)
     webhook_url: str | None = None
     email_recipients: list[str] = Field(default_factory=list)
     slack_channel: str | None = None
     cooldown_minutes: int = Field(default=60, ge=1, le=10080)
 
-
-class AlertRuleSchema(AlertRuleCreateSchema):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    is_active: bool
-    created_by: str
-    created_at: datetime
-    updated_at: datetime
-
-
-class ModelVersionSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
-
-    id: UUID
-    model_name: str
-    version: str
-    model_type: str
-    metrics: dict[str, float] = Field(default_factory=dict)
-    feature_importance: dict[str, float] = Field(default_factory=dict)
-    training_samples: int
-    training_duration_seconds: float
-    is_active: bool
-    created_at: datetime
-    deployed_at: datetime | None = None
-
-
-class DataQualitySchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    source: IngestionSourceEnum
-    completeness_score: float
-    freshness_score: float
-    consistency_score: float
-    validity_score: float
-    overall_score: float
-    record_count: int
-    null_rate: float
-    duplicate_rate: float
-    schema_drift_detected: bool
-    measured_at: datetime
-    details: dict[str, Any] = Field(default_factory=dict)
-
-
-class SourceHealthSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    source: IngestionSourceEnum
-    is_healthy: bool
-    last_successful_fetch: datetime | None = None
-    last_failed_fetch: datetime | None = None
-    consecutive_failures: int
-    average_response_ms: float
-    events_ingested_24h: int
-    circuit_breaker_open: bool
-    checked_at: datetime
-    error_message: str | None = None
+    @field_validator("conditions")
+    @classmethod
+    def _validate_conditions(cls, value: dict[str, Any]) -> dict[str, Any]:
+        if "min_severity" in value:
+            threshold = value["min_severity"]
+            if isinstance(threshold, bool) or not isinstance(threshold, int | float):
+                raise ValueError("min_severity must be a number")
+            if not 0.0 <= float(threshold) <= 10.0:
+                raise ValueError("min_severity must be between 0 and 10")
+        if "event_types" in value:
+            types = value["event_types"]
+            valid = {member.value for member in EventTypeEnum}
+            if not isinstance(types, list) or any(t not in valid for t in types):
+                raise ValueError("event_types must be a list of known event types")
+        return value
 
 
 class PaginatedResponse(BaseModel):
@@ -284,14 +194,16 @@ class EventStatsSchema(BaseModel):
 
 
 class LoginRequestSchema(BaseModel):
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class TokenResponseSchema(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+    username: str
+    role: str
 
 
 class TimeSeriesPointSchema(BaseModel):
@@ -311,23 +223,3 @@ class TrendAnalysisSchema(BaseModel):
     trend_direction: str
     trend_percentage_change: float
     anomaly_periods: list[datetime] = Field(default_factory=list)
-
-
-class EventFilterSchema(BaseModel):
-    page: int = Field(default=1, ge=1)
-    page_size: int = Field(default=50, ge=1, le=200)
-    event_types: list[EventTypeEnum] | None = None
-    sources: list[IngestionSourceEnum] | None = None
-    status: EventStatusEnum | None = None
-    min_severity: float | None = Field(default=None, ge=0.0, le=10.0)
-    max_severity: float | None = Field(default=None, ge=0.0, le=10.0)
-    start_date: datetime | None = None
-    end_date: datetime | None = None
-    country_code: str | None = None
-    search_query: str | None = None
-    sort_by: str = "occurred_at"
-    sort_desc: bool = True
-    min_latitude: float | None = Field(default=None, ge=-90, le=90)
-    max_latitude: float | None = Field(default=None, ge=-90, le=90)
-    min_longitude: float | None = Field(default=None, ge=-180, le=180)
-    max_longitude: float | None = Field(default=None, ge=-180, le=180)

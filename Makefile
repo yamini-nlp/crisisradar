@@ -2,9 +2,12 @@
         migrate migrate-create test-backend test-frontend test-all \
         lint-backend lint-frontend lint-all format-backend \
         ingest-usgs ingest-nasa ingest-reliefweb \
-        generate-ssl clean prune
+        env clean prune
 
-DOCKER_COMPOSE = docker compose
+DOCKER_COMPOSE = docker compose --env-file backend/.env
+ADMIN_USERNAME ?= admin
+AIRFLOW_ADMIN_USERNAME ?= airflow_admin
+AIRFLOW_ADMIN_EMAIL ?= airflow-admin@example.com
 BACKEND_SERVICE = backend
 FRONTEND_SERVICE = frontend
 CELERY_SERVICE = celery_worker
@@ -54,7 +57,7 @@ help:
 	@echo "    ingest-all          Trigger all ingestion sources"
 	@echo ""
 	@echo "  Maintenance:"
-	@echo "    generate-ssl        Generate self-signed SSL certs for nginx"
+	@echo "    env                 Generate backend/.env with random secrets"
 	@echo "    clean               Remove containers, volumes, networks"
 	@echo "    prune               Full Docker system prune"
 	@echo "    setup               First-time project setup"
@@ -70,9 +73,10 @@ up:
 	@echo "  Frontend:   http://localhost:3000"
 	@echo "  Backend:    http://localhost:8000"
 	@echo "  API Docs:   http://localhost:8000/docs"
-	@echo "  RabbitMQ:   http://localhost:15672  (crisisradar/crisisradar_secret)"
-	@echo "  Grafana:    http://localhost:3001   (admin/crisisradar_admin)"
+	@echo "  RabbitMQ:   http://localhost:15672"
+	@echo "  Grafana:    http://localhost:3001"
 	@echo "  Airflow:    http://localhost:8080"
+	@echo "  Credentials are stored in backend/.env"
 	@echo "  Prometheus: http://localhost:9090"
 	@echo ""
 
@@ -98,7 +102,7 @@ shell-frontend:
 	$(DOCKER_COMPOSE) exec $(FRONTEND_SERVICE) /bin/sh
 
 shell-db:
-	$(DOCKER_COMPOSE) exec postgres psql -U crisisradar -d crisisradar
+	$(DOCKER_COMPOSE) exec postgres sh -c 'psql -U $$POSTGRES_USER -d $$POSTGRES_DB'
 
 migrate:
 	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) alembic upgrade head
@@ -113,39 +117,33 @@ migrate-rollback:
 
 test-backend:
 	@echo "Running backend tests..."
-	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) pytest tests/ -v --tb=short
+	cd backend && python -m pytest tests/ -v --tb=short
 
 test-backend-unit:
-	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) pytest tests/unit/ -v --tb=short -m unit
+	cd backend && python -m pytest tests/unit/ -v --tb=short
 
 test-backend-api:
-	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) pytest tests/api/ -v --tb=short
+	cd backend && python -m pytest tests/api/ -v --tb=short
 
 test-frontend:
 	@echo "Running frontend tests..."
-	$(DOCKER_COMPOSE) exec $(FRONTEND_SERVICE) npm test -- --watchAll=false
+	cd frontend && npm test -- --watchAll=false
 
 test-all: test-backend test-frontend
 
 test-coverage:
-	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) pytest tests/ \
-		--cov=app \
-		--cov-report=html:/tmp/coverage \
-		--cov-report=term-missing \
-		-v
+	cd backend && python -m pytest tests/ --cov=app --cov-report=html:/tmp/coverage --cov-report=term-missing -v
 
 lint-backend:
-	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) ruff check app/ tests/
-	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) ruff format app/ tests/ --check
+	cd backend && ruff check . && ruff format --check .
 
 lint-frontend:
-	$(DOCKER_COMPOSE) exec $(FRONTEND_SERVICE) npm run lint
+	cd frontend && npm run lint
 
 lint-all: lint-backend lint-frontend
 
 format-backend:
-	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) ruff format app/ tests/
-	$(DOCKER_COMPOSE) exec $(BACKEND_SERVICE) ruff check app/ tests/ --fix
+	cd backend && ruff format . && ruff check . --fix
 
 ingest-usgs:
 	$(DOCKER_COMPOSE) exec $(CELERY_SERVICE) celery -A app.workers.celery_app call app.workers.tasks.ingest_usgs
@@ -170,24 +168,18 @@ cluster-events:
 	$(DOCKER_COMPOSE) exec $(CELERY_SERVICE) celery -A app.workers.celery_app call app.workers.tasks.cluster_events
 	@echo "Clustering task queued"
 
-generate-ssl:
-	@mkdir -p infrastructure/nginx/ssl
-	openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
-		-keyout infrastructure/nginx/ssl/key.pem \
-		-out infrastructure/nginx/ssl/cert.pem \
-		-subj "/C=US/ST=CA/L=SF/O=CrisisRadar/CN=localhost"
-	@echo "SSL certificates generated at infrastructure/nginx/ssl/"
+env:
+	python3 scripts/generate_env.py --admin-username $(ADMIN_USERNAME) --airflow-admin-username $(AIRFLOW_ADMIN_USERNAME) --airflow-admin-email $(AIRFLOW_ADMIN_EMAIL)
 
-setup: generate-ssl
-	@test -f backend/.env || cp backend/.env.example backend/.env
-	@echo "Environment file created. Edit backend/.env with your settings."
+setup:
+	@test -f backend/.env || $(MAKE) env
 	$(MAKE) build
 	$(MAKE) up
 	@sleep 10
 	$(MAKE) migrate
 	@echo ""
-	@echo "CrisisRadar setup complete!"
-	@echo "Visit http://localhost:3000 to access the dashboard."
+	@echo "CrisisRadar setup complete."
+	@echo "Visit http://localhost:3000 and sign in with ADMIN_USERNAME / ADMIN_PASSWORD from backend/.env."
 	@echo ""
 
 ps:

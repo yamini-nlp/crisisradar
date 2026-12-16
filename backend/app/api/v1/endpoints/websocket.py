@@ -7,12 +7,14 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
+from app.api.v1.endpoints.auth import resolve_user
 from app.api.v1.endpoints.events import _event_to_list_schema
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.infrastructure.database.models.orm_models import SeverityScoreModel
 from app.infrastructure.database.repositories.crisis_event_repository import CrisisEventRepository
 from app.infrastructure.database.session import get_session_factory
+from app.monitoring.metrics import WEBSOCKET_CONNECTIONS_ACTIVE, WEBSOCKET_MESSAGES_SENT
 
 router = APIRouter(tags=["WebSocket"])
 logger = get_logger(__name__)
@@ -20,6 +22,9 @@ logger = get_logger(__name__)
 POLL_INTERVAL_SECONDS = 10
 POLL_OVERLAP_SECONDS = 30
 MAX_TRACKED_EVENT_IDS = 2000
+AUTH_TIMEOUT_SECONDS = 10
+WS_POLICY_VIOLATION = 1008
+WS_TRY_AGAIN_LATER = 1013
 
 
 def _now_iso() -> str:
@@ -30,37 +35,27 @@ class ConnectionManager:
     def __init__(self):
         self._active: set[WebSocket] = set()
 
-    async def connect(self, websocket: WebSocket) -> bool:
-        await websocket.accept()
+    def register(self, websocket: WebSocket) -> bool:
         if len(self._active) >= settings.MAX_WEBSOCKET_CONNECTIONS:
-            await websocket.close(code=1013)
             return False
         self._active.add(websocket)
+        WEBSOCKET_CONNECTIONS_ACTIVE.set(len(self._active))
         logger.info("ws_client_connected", total=len(self._active))
         return True
 
     def disconnect(self, websocket: WebSocket) -> None:
         self._active.discard(websocket)
+        WEBSOCKET_CONNECTIONS_ACTIVE.set(len(self._active))
         logger.info("ws_client_disconnected", total=len(self._active))
 
-    async def broadcast(self, message: dict[str, Any]) -> None:
-        if not self._active:
-            return
-        payload = json.dumps(message, default=str)
-        dead: set[WebSocket] = set()
-        for ws in list(self._active):
-            try:
-                await ws.send_text(payload)
-            except Exception:
-                dead.add(ws)
-        for ws in dead:
-            self._active.discard(ws)
-
-    async def send_personal(self, websocket: WebSocket, message: dict[str, Any]) -> None:
+    async def send_personal(self, websocket: WebSocket, message: dict[str, Any]) -> bool:
         try:
             await websocket.send_text(json.dumps(message, default=str))
         except Exception as exc:
             logger.warning("ws_send_failed", error=str(exc))
+            return False
+        WEBSOCKET_MESSAGES_SENT.labels(message_type=str(message.get("type", "unknown"))).inc()
+        return True
 
     @property
     def connection_count(self) -> int:
@@ -170,23 +165,43 @@ async def _poll_updates(websocket: WebSocket, known_event_ids: list[str] | None 
 async def _heartbeat(websocket: WebSocket) -> None:
     while True:
         await asyncio.sleep(settings.WEBSOCKET_HEARTBEAT_INTERVAL)
-        try:
-            await websocket.send_text(
-                json.dumps(
-                    {
-                        "type": "heartbeat",
-                        "timestamp": _now_iso(),
-                        "connection_count": manager.connection_count,
-                    }
-                )
-            )
-        except Exception:
+        delivered = await manager.send_personal(
+            websocket,
+            {
+                "type": "heartbeat",
+                "timestamp": _now_iso(),
+                "connection_count": manager.connection_count,
+            },
+        )
+        if not delivered:
             break
+
+
+async def _authenticate(websocket: WebSocket) -> dict[str, str] | None:
+    try:
+        raw = await asyncio.wait_for(websocket.receive_text(), timeout=AUTH_TIMEOUT_SECONDS)
+        message = json.loads(raw)
+    except (TimeoutError, json.JSONDecodeError, WebSocketDisconnect):
+        return None
+    if not isinstance(message, dict) or message.get("type") != "auth":
+        return None
+    token = message.get("token")
+    api_key = message.get("api_key")
+    return resolve_user(
+        token if isinstance(token, str) else None,
+        api_key if isinstance(api_key, str) else None,
+    )
 
 
 @router.websocket("/ws/events")
 async def events_websocket(websocket: WebSocket):
-    if not await manager.connect(websocket):
+    await websocket.accept()
+    user = await _authenticate(websocket)
+    if user is None:
+        await websocket.close(code=WS_POLICY_VIOLATION)
+        return
+    if not manager.register(websocket):
+        await websocket.close(code=WS_TRY_AGAIN_LATER)
         return
 
     background: list[asyncio.Task] = []
@@ -245,22 +260,3 @@ async def events_websocket(websocket: WebSocket):
         for task in background:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
-
-
-async def broadcast_new_event(event_data: dict[str, Any]) -> None:
-    await manager.broadcast({"type": "new_event", "event": event_data, "timestamp": _now_iso()})
-
-
-async def broadcast_severity_update(event_id: str, severity: dict[str, Any]) -> None:
-    await manager.broadcast(
-        {
-            "type": "severity_update",
-            "event_id": event_id,
-            "severity": severity,
-            "timestamp": _now_iso(),
-        }
-    )
-
-
-async def broadcast_alert(alert_data: dict[str, Any]) -> None:
-    await manager.broadcast({"type": "alert", "alert": alert_data, "timestamp": _now_iso()})

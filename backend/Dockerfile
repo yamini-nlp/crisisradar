@@ -11,12 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential \
         curl \
         libgeos-dev \
-        libproj-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./
-RUN pip install -r requirements.txt \
-    && python -m spacy download en_core_web_sm
+RUN pip install -r requirements.txt
 
 FROM base AS development
 
@@ -36,8 +34,8 @@ RUN groupadd --system --gid 1001 appgroup \
 
 COPY --chown=appuser:appgroup . .
 
-RUN mkdir -p /app/ml/models /app/ml/feature_store \
-    && cp -n /app/ml_models/*.pkl /app/ml/models/ \
+RUN mkdir -p /app/ml/models \
+    && cp -n /app/ml_models/*.pkl /app/ml_models/manifest.json /app/ml/models/ \
     && chown -R appuser:appgroup /app/ml \
     && chmod -R a+rwX /app/ml
 

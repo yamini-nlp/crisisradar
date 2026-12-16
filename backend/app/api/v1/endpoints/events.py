@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.endpoints.auth import get_current_user
 from app.api.v1.schemas import (
     CrisisEventDetailSchema,
     CrisisEventListItemSchema,
@@ -25,7 +26,7 @@ from app.infrastructure.database.session import get_db
 from app.ml.models.escalation_engine import EscalationForecastingEngine
 from app.ml.models.severity_engine import SeverityScoringEngine
 
-router = APIRouter(prefix="/events", tags=["Events"])
+router = APIRouter(prefix="/events", tags=["Events"], dependencies=[Depends(get_current_user)])
 logger = get_logger(__name__)
 
 _severity_engine = SeverityScoringEngine()
@@ -38,7 +39,7 @@ def _parse_datetime(value: str | None, name: str) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid {name} format")
+        raise HTTPException(status_code=400, detail=f"Invalid {name} format") from None
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
@@ -55,9 +56,9 @@ async def list_events(
     max_severity: float | None = Query(None, ge=0.0, le=10.0),
     start_date: str | None = Query(None),
     end_date: str | None = Query(None),
-    country_code: str | None = Query(None),
-    search_query: str | None = Query(None),
-    sort_by: str = Query("occurred_at"),
+    country_code: str | None = Query(None, max_length=10),
+    search_query: str | None = Query(None, max_length=200),
+    sort_by: str = Query("occurred_at", max_length=50),
     sort_desc: bool = Query(True),
     min_lat: float | None = Query(None, ge=-90, le=90),
     max_lat: float | None = Query(None, ge=-90, le=90),
@@ -77,7 +78,7 @@ async def list_events(
             else None
         )
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     parsed_status = EventStatus(status.value) if status else None
     parsed_start = _parse_datetime(start_date, "start_date")

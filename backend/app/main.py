@@ -1,3 +1,4 @@
+import asyncio
 import time
 from contextlib import asynccontextmanager
 
@@ -21,7 +22,8 @@ from app.api.v1.endpoints.stats import (
 from app.api.v1.endpoints.websocket import router as ws_router
 from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
-from app.infrastructure.database.session import get_engine
+from app.infrastructure.database.session import dispose_engine, get_engine
+from app.monitoring.collector import metrics_refresh_loop, stop_task
 from app.monitoring.metrics import (
     HTTP_REQUEST_DURATION,
     HTTP_REQUESTS_TOTAL,
@@ -36,9 +38,11 @@ logger = get_logger(__name__)
 async def lifespan(app: FastAPI):
     logger.info("crisisradar_starting", version=settings.APP_VERSION, env=settings.ENVIRONMENT)
     initialize_app_info(settings.APP_VERSION, settings.ENVIRONMENT)
-    engine = get_engine()
+    get_engine()
+    refresher = asyncio.create_task(metrics_refresh_loop())
     yield
-    await engine.dispose()
+    await stop_task(refresher)
+    await dispose_engine()
     logger.info("crisisradar_shutdown")
 
 
@@ -66,8 +70,6 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 class MetricsMiddleware:
-    """Pure ASGI middleware (no BaseHTTPMiddleware task-group wrapping)."""
-
     def __init__(self, app):
         self.app = app
 
@@ -104,8 +106,6 @@ class MetricsMiddleware:
 
 
 class SecurityHeadersMiddleware:
-    """Pure ASGI middleware (no BaseHTTPMiddleware task-group wrapping)."""
-
     def __init__(self, app):
         self.app = app
 
@@ -168,5 +168,5 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
     return JSONResponse(
         status_code=500,
-        content={"detail": "Internal server error", "type": type(exc).__name__},
+        content={"detail": "Internal server error"},
     )

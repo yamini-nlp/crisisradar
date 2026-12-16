@@ -1,11 +1,15 @@
+import hashlib
+import json
 import os
+import pickle
+import tempfile
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 
-DEFAULT_DB_URL = "postgresql://crisisradar:crisisradar_secret@postgres:5432/crisisradar"
-DEFAULT_BROKER_URL = "amqp://crisisradar:crisisradar_secret@rabbitmq:5672/crisisradar"
+MANIFEST_FILENAME = "manifest.json"
 
 CELERY_TASKS: dict[str, tuple[str, str]] = {
     "usgs": ("app.workers.tasks.ingest_usgs", "ingestion"),
@@ -18,8 +22,15 @@ CELERY_TASKS: dict[str, tuple[str, str]] = {
 }
 
 
+def _require_env(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(f"Environment variable {name} must be set")
+    return value
+
+
 def get_db_url() -> str:
-    url = os.environ.get("CRISISRADAR_DB_URL", DEFAULT_DB_URL)
+    url = _require_env("CRISISRADAR_DB_URL")
     return url.replace("postgresql+asyncpg://", "postgresql://")
 
 
@@ -30,7 +41,7 @@ def create_sync_engine() -> Engine:
 def get_celery_app():
     from celery import Celery
 
-    broker_url = os.environ.get("CRISISRADAR_BROKER_URL", DEFAULT_BROKER_URL)
+    broker_url = _require_env("CRISISRADAR_BROKER_URL")
     return Celery("crisisradar_airflow", broker=broker_url)
 
 
@@ -59,3 +70,37 @@ def format_duration(seconds: float) -> str:
 
 def log_task_result(task_id: str, result: dict[str, Any], duration: float) -> None:
     print(f"[{task_id}] Completed in {format_duration(duration)}: {result}")
+
+
+def _atomic_write(path: str, payload: bytes) -> None:
+    directory = os.path.dirname(path)
+    fd, tmp_name = tempfile.mkstemp(dir=directory, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+        os.replace(tmp_name, path)
+    except BaseException:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def save_trusted_pickle(model_dir: str, filename: str, obj: Any) -> None:
+    import sklearn
+
+    os.makedirs(model_dir, exist_ok=True)
+    payload = pickle.dumps(obj)
+    _atomic_write(os.path.join(model_dir, filename), payload)
+
+    manifest_path = os.path.join(model_dir, MANIFEST_FILENAME)
+    artifacts: dict[str, Any] = {}
+    if os.path.isfile(manifest_path):
+        with open(manifest_path, encoding="utf-8") as handle:
+            artifacts = json.load(handle).get("artifacts", {})
+    artifacts[filename] = {
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "sklearn_version": sklearn.__version__,
+        "created_at": datetime.now(UTC).isoformat(),
+    }
+    manifest = json.dumps({"artifacts": artifacts}, indent=2, sort_keys=True) + "\n"
+    _atomic_write(manifest_path, manifest.encode("utf-8"))

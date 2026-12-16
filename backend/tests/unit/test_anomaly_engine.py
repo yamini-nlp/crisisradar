@@ -20,8 +20,8 @@ def engine():
     return AnomalyDetectionEngine()
 
 
-def _make_event(magnitude: float = 5.0, severity: float = 5.0,
-                casualty_count: int = None) -> CrisisEvent:
+def __make_event(magnitude: float = 5.0, severity: float = 5.0,
+                 casualty_count: int | None = None) -> CrisisEvent:
     e = CrisisEvent(
         id=uuid4(),
         external_id=f"anom_{uuid4().hex[:8]}",

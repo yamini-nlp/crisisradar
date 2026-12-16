@@ -14,7 +14,7 @@ env:
 
 jobs:
   backend-lint:
-    name: Backend Lint & Type Check
+    name: Backend Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,20 +26,27 @@ jobs:
 
       - name: Install lint dependencies
         working-directory: backend
-        run: pip install ruff mypy types-redis types-passlib
+        run: pip install ruff==0.17.7
 
       - name: Run Ruff linter
         working-directory: backend
-        run: ruff check app/ --output-format=github
+        run: ruff check . --output-format=github
 
       - name: Run Ruff formatter check
         working-directory: backend
-        run: ruff format app/ --check
+        run: ruff format . --check
 
   backend-test:
     name: Backend Tests
     runs-on: ubuntu-latest
     needs: backend-lint
+    env:
+      DATABASE_URL: postgresql://crisisradar:test_secret@localhost:5432/crisisradar_test
+      CELERY_BROKER_URL: memory://
+      CELERY_RESULT_BACKEND: cache+memory://
+      SECRET_KEY: ci-${{ github.sha }}-${{ github.run_id }}
+      ENVIRONMENT: test
+      LOG_LEVEL: WARNING
 
     services:
       postgres:
@@ -56,12 +63,6 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout 5s --health-retries 5
-
     steps:
       - uses: actions/checkout@v4
 
@@ -73,25 +74,11 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgeos-dev libproj-dev gdal-bin
+          sudo apt-get install -y libgeos-dev
 
       - name: Install Python dependencies
         working-directory: backend
-        run: pip install -r requirements.txt "pytest-asyncio==0.24.0" pytest-cov httpx
-
-      - name: Create .env for tests
-        working-directory: backend
-        run: |
-          cat > .env << EOF
-          DATABASE_URL=postgresql://crisisradar:test_secret@localhost:5432/crisisradar_test
-          REDIS_URL=redis://localhost:6379/0
-          RABBITMQ_URL=amqp://guest:guest@localhost:5672/
-          CELERY_BROKER_URL=amqp://guest:guest@localhost:5672/
-          CELERY_RESULT_BACKEND=redis://localhost:6379/1
-          SECRET_KEY=test-secret-key-minimum-32-characters-long
-          ENVIRONMENT=test
-          LOG_LEVEL=WARNING
-          EOF
+        run: pip install -r requirements-dev.txt
 
       - name: Run database migrations
         working-directory: backend
@@ -103,13 +90,17 @@ jobs:
           pytest tests/unit/ -v --tb=short \
             --cov=app \
             --cov-report=xml \
-            --cov-report=term-missing \
-            -m "unit or not integration"
+            --cov-report=term-missing
 
       - name: Run API tests
         working-directory: backend
         run: |
           pytest tests/api/ -v --tb=short
+
+      - name: Run integration tests
+        working-directory: backend
+        run: |
+          pytest tests/integration/ -v --tb=short
 
       - name: Upload coverage
         uses: codecov/codecov-action@v4
@@ -190,7 +181,6 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
           NEXT_PUBLIC_WS_URL: ws://localhost:8000/ws/events
-          NEXT_PUBLIC_MAPBOX_TOKEN: ""
         run: npm run build
 
   docker-build:
@@ -257,27 +247,3 @@ jobs:
           build-args: |
             NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
             NEXT_PUBLIC_WS_URL=${{ vars.NEXT_PUBLIC_WS_URL }}
-
-  deploy-staging:
-    name: Deploy to Staging
-    runs-on: ubuntu-latest
-    needs: docker-build
-    if: github.ref == 'refs/heads/develop'
-    environment: staging
-    steps:
-      - name: Deploy to staging
-        run: |
-          echo "Deploying to staging environment"
-          echo "Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/backend:develop"
-
-  deploy-production:
-    name: Deploy to Production
-    runs-on: ubuntu-latest
-    needs: docker-build
-    if: github.ref == 'refs/heads/main'
-    environment: production
-    steps:
-      - name: Deploy to production
-        run: |
-          echo "Deploying to production environment"
-          echo "Image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/backend:latest"

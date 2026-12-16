@@ -106,20 +106,16 @@ class GeospatialClusteringService:
             return self._dbscan_cluster(events_with_location)
 
     def _hdbscan_cluster(self, events: list[CrisisEvent]) -> list[CrisisCluster]:
-        try:
-            import hdbscan
+        from sklearn.cluster import HDBSCAN
 
-            coords = np.radians(self._coordinates_to_array(events))
-            clusterer = hdbscan.HDBSCAN(
-                min_cluster_size=self._min_cluster_size,
-                min_samples=2,
-                metric="haversine",
-                cluster_selection_epsilon=0.05,
-            )
-            labels = clusterer.fit_predict(coords)
-        except ImportError:
-            return self._dbscan_cluster(events)
-
+        coords = np.radians(self._coordinates_to_array(events))
+        clusterer = HDBSCAN(
+            min_cluster_size=self._min_cluster_size,
+            min_samples=2,
+            metric="haversine",
+            cluster_selection_epsilon=0.05,
+        )
+        labels = clusterer.fit_predict(coords)
         return self._build_clusters_from_labels(events, labels)
 
     def _dbscan_cluster(self, events: list[CrisisEvent]) -> list[CrisisCluster]:

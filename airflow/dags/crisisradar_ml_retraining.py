@@ -5,11 +5,10 @@ import time
 import uuid
 from datetime import datetime, timedelta
 
+from airflow import DAG
 from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import PythonOperator
 from airflow.utils.trigger_rule import TriggerRule
-
-from airflow import DAG
 
 sys.path.insert(0, "/opt/airflow/plugins")
 
@@ -87,10 +86,8 @@ def retrain_escalation_model(**context):
 
 
 def retrain_anomaly_model(**context):
-    import pickle
-
     import numpy as np
-    from airflow_utils import create_sync_engine
+    from airflow_utils import create_sync_engine, save_trusted_pickle
     from sklearn.ensemble import IsolationForest
     from sklearn.preprocessing import StandardScaler
     from sqlalchemy import text
@@ -169,11 +166,8 @@ def retrain_anomaly_model(**context):
     model.fit(features_scaled)
     training_anomaly_rate = float((model.predict(features_scaled) == -1).mean())
 
-    os.makedirs(ML_MODEL_DIR, exist_ok=True)
-    with open(os.path.join(ML_MODEL_DIR, "anomaly_model.pkl"), "wb") as f:
-        pickle.dump(model, f)
-    with open(os.path.join(ML_MODEL_DIR, "anomaly_scaler.pkl"), "wb") as f:
-        pickle.dump(scaler, f)
+    save_trusted_pickle(ML_MODEL_DIR, "anomaly_model.pkl", model)
+    save_trusted_pickle(ML_MODEL_DIR, "anomaly_scaler.pkl", scaler)
 
     print(f"Anomaly model retrained successfully on {len(rows)} real historical events.")
     return {

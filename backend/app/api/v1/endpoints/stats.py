@@ -1,14 +1,20 @@
+import math
+import statistics
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import and_, func, select
+from geoalchemy2.shape import to_shape
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.endpoints.auth import get_current_user
 from app.api.v1.schemas import (
     AlertRuleCreateSchema,
     EventStatsSchema,
+    TrendAnalysisSchema,
 )
 from app.core.logging import get_logger
 from app.infrastructure.database.models.orm_models import (
@@ -17,6 +23,7 @@ from app.infrastructure.database.models.orm_models import (
     AnomalyDetectionModel,
     CrisisClusterModel,
     DataQualityMetricModel,
+    EscalationPredictionModel,
     EventModel,
     ModelVersionModel,
     SeverityScoreModel,
@@ -26,12 +33,37 @@ from app.infrastructure.database.session import get_db
 
 logger = get_logger(__name__)
 
-stats_router = APIRouter(prefix="/stats", tags=["Statistics"])
-clusters_router = APIRouter(prefix="/clusters", tags=["Clusters"])
-anomalies_router = APIRouter(prefix="/anomalies", tags=["Anomalies"])
-alerts_router = APIRouter(prefix="/alerts", tags=["Alerts"])
-models_router = APIRouter(prefix="/models", tags=["ML Models"])
-quality_router = APIRouter(prefix="/quality", tags=["Data Quality"])
+AUTH_DEPENDENCIES = [Depends(get_current_user)]
+
+ANOMALY_MIN_BUCKETS = 7
+ANOMALY_SCORE_THRESHOLD = 3.5
+MAD_NORMALIZER = 0.6745
+MEAN_AD_NORMALIZER = 1.253314
+
+stats_router = APIRouter(prefix="/stats", tags=["Statistics"], dependencies=AUTH_DEPENDENCIES)
+clusters_router = APIRouter(prefix="/clusters", tags=["Clusters"], dependencies=AUTH_DEPENDENCIES)
+anomalies_router = APIRouter(
+    prefix="/anomalies", tags=["Anomalies"], dependencies=AUTH_DEPENDENCIES
+)
+alerts_router = APIRouter(prefix="/alerts", tags=["Alerts"], dependencies=AUTH_DEPENDENCIES)
+models_router = APIRouter(prefix="/models", tags=["ML Models"], dependencies=AUTH_DEPENDENCIES)
+quality_router = APIRouter(prefix="/quality", tags=["Data Quality"], dependencies=AUTH_DEPENDENCIES)
+
+
+def detect_anomalous_buckets(counts: list[int]) -> list[int]:
+    if len(counts) < ANOMALY_MIN_BUCKETS:
+        return []
+    center = statistics.median(counts)
+    deviations = [abs(c - center) for c in counts]
+    mad = statistics.median(deviations)
+    if mad > 0:
+        scale = mad / MAD_NORMALIZER
+    else:
+        mean_ad = statistics.fmean(deviations)
+        if mean_ad == 0:
+            return []
+        scale = MEAN_AD_NORMALIZER * mean_ad
+    return [i for i, c in enumerate(counts) if abs(c - center) / scale > ANOMALY_SCORE_THRESHOLD]
 
 
 @stats_router.get("", response_model=EventStatsSchema, summary="Global statistics")
@@ -100,8 +132,6 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     anomaly_count = anomaly_result.scalar() or 0
     anomaly_rate = round(anomaly_count / total_recent, 4)
 
-    from app.infrastructure.database.models.orm_models import EscalationPredictionModel
-
     high_escalation_result = await db.execute(
         select(func.count(EscalationPredictionModel.id)).where(
             EscalationPredictionModel.probability_7d >= 0.7
@@ -124,57 +154,71 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     )
 
 
-@stats_router.get("/trends", summary="Temporal trend analysis")
+@stats_router.get("/trends", response_model=TrendAnalysisSchema, summary="Temporal trend analysis")
 async def get_trends(
     interval: str = Query("day", pattern="^(hour|day|week|month)$"),
-    event_type: str | None = Query(None),
+    event_type: str | None = Query(None, max_length=50),
     days: int = Query(30, ge=1, le=365),
     db: AsyncSession = Depends(get_db),
 ):
     end = datetime.now(UTC)
     start = end - timedelta(days=days)
 
-    trunc_map = {"hour": "hour", "day": "day", "week": "week", "month": "month"}
-    trunc = trunc_map.get(interval, "day")
-
     conditions = [EventModel.occurred_at >= start, EventModel.occurred_at <= end]
     if event_type:
         conditions.append(EventModel.event_type == event_type)
 
-    time_bucket = func.date_trunc(trunc, EventModel.occurred_at).label("bucket")
-    query = (
-        select(time_bucket, func.count(EventModel.id).label("count"))
+    counts = (
+        select(
+            func.date_trunc(interval, EventModel.occurred_at).label("bucket"),
+            func.count(EventModel.id).label("count"),
+        )
         .where(and_(*conditions))
         .group_by("bucket")
-        .order_by("bucket")
+        .subquery()
     )
-    result = await db.execute(query)
-    rows = result.all()
+    buckets = select(
+        func.generate_series(
+            func.date_trunc(interval, start),
+            func.date_trunc(interval, end),
+            text(f"interval '1 {interval}'"),
+        ).label("bucket")
+    ).subquery()
+    query = (
+        select(buckets.c.bucket, func.coalesce(counts.c.count, 0).label("count"))
+        .select_from(buckets.outerjoin(counts, counts.c.bucket == buckets.c.bucket))
+        .order_by(buckets.c.bucket)
+    )
+    rows = (await db.execute(query)).all()
 
-    series = [{"timestamp": row.bucket.isoformat(), "count": row.count} for row in rows]
+    series = [{"timestamp": row.bucket, "count": int(row.count)} for row in rows]
     total = sum(r["count"] for r in series)
 
     trend_direction = "stable"
     trend_pct = 0.0
     if len(series) >= 2:
         first_half = sum(r["count"] for r in series[: len(series) // 2]) or 1
-        second_half = sum(r["count"] for r in series[len(series) // 2 :]) or 0
+        second_half = sum(r["count"] for r in series[len(series) // 2 :])
         trend_pct = round((second_half - first_half) / first_half * 100, 2)
         if trend_pct > 10:
             trend_direction = "increasing"
         elif trend_pct < -10:
             trend_direction = "decreasing"
 
+    anomaly_periods = [
+        series[i]["timestamp"] for i in detect_anomalous_buckets([r["count"] for r in series])
+    ]
+
     return {
         "interval": interval,
         "event_type": event_type,
-        "start_date": start.isoformat(),
-        "end_date": end.isoformat(),
+        "start_date": start,
+        "end_date": end,
         "series": series,
         "total_events": total,
         "trend_direction": trend_direction,
         "trend_percentage_change": trend_pct,
-        "anomaly_periods": [],
+        "anomaly_periods": anomaly_periods,
     }
 
 
@@ -187,8 +231,6 @@ async def list_clusters(db: AsyncSession = Depends(get_db)):
 
     output = []
     for c in clusters:
-        from geoalchemy2.shape import to_shape
-
         centroid_shape = to_shape(c.centroid)
         output.append(
             {
@@ -214,8 +256,6 @@ async def list_anomalies(
     anomalies_only: bool = Query(True),
     db: AsyncSession = Depends(get_db),
 ):
-    import math
-
     query = select(AnomalyDetectionModel)
     if anomalies_only:
         query = query.where(AnomalyDetectionModel.is_anomaly)
@@ -258,8 +298,6 @@ async def list_alerts(
     acknowledged: bool | None = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
-    import math
-
     query = select(AlertModel)
     if acknowledged is not None:
         query = query.where(AlertModel.acknowledged == acknowledged)
@@ -304,10 +342,9 @@ async def list_alerts(
 @alerts_router.post("/rules", summary="Create alert rule", status_code=201)
 async def create_alert_rule(
     payload: AlertRuleCreateSchema,
+    current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    import uuid
-
     rule = AlertRuleModel(
         id=uuid.uuid4(),
         name=payload.name,
@@ -319,7 +356,7 @@ async def create_alert_rule(
         email_recipients=payload.email_recipients,
         slack_channel=payload.slack_channel,
         cooldown_minutes=payload.cooldown_minutes,
-        created_by="api",
+        created_by=current_user["username"],
     )
     db.add(rule)
     await db.flush()
@@ -336,7 +373,7 @@ async def create_alert_rule(
 @alerts_router.patch("/{alert_id}/acknowledge", summary="Acknowledge alert")
 async def acknowledge_alert(
     alert_id: UUID,
-    acknowledged_by: str = Query("system"),
+    current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(select(AlertModel).where(AlertModel.id == alert_id))
@@ -344,7 +381,7 @@ async def acknowledge_alert(
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
     alert.acknowledged = True
-    alert.acknowledged_by = acknowledged_by
+    alert.acknowledged_by = current_user["username"]
     alert.acknowledged_at = datetime.now(UTC)
     await db.flush()
     return {"id": str(alert.id), "acknowledged": True}

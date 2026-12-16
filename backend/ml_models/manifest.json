@@ -1,0 +1,14 @@
+{
+  "artifacts": {
+    "anomaly_model.pkl": {
+      "created_at": "unknown",
+      "sha256": "115ad703b6865509b2369e515c9d28a25f04fba0ff31fd131053e2ab05e3d1e1",
+      "sklearn_version": "1.9.0"
+    },
+    "anomaly_scaler.pkl": {
+      "created_at": "unknown",
+      "sha256": "055c8e26273e424b1008aad244a470af1dbff17a12d09849e951839d08f3594d",
+      "sklearn_version": "1.9.0"
+    }
+  }
+}

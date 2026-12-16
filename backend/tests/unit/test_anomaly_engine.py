@@ -20,8 +20,9 @@ def engine():
     return AnomalyDetectionEngine()
 
 
-def __make_event(magnitude: float = 5.0, severity: float = 5.0,
-                 casualty_count: int | None = None) -> CrisisEvent:
+def _make_event(
+    magnitude: float = 5.0, severity: float = 5.0, casualty_count: int | None = None
+) -> CrisisEvent:
     e = CrisisEvent(
         id=uuid4(),
         external_id=f"anom_{uuid4().hex[:8]}",
@@ -40,8 +41,11 @@ def __make_event(magnitude: float = 5.0, severity: float = 5.0,
         updated_at=datetime.utcnow(),
     )
     e.severity_score = SeverityScore(
-        event_id=e.id, score=severity, confidence_lower=severity - 1,
-        confidence_upper=severity + 1, severity_level=SeverityLevel.MEDIUM,
+        event_id=e.id,
+        score=severity,
+        confidence_lower=severity - 1,
+        confidence_upper=severity + 1,
+        severity_level=SeverityLevel.MEDIUM,
         model_version="1.0.0",
     )
     return e
@@ -123,6 +127,7 @@ async def test_mass_casualty_detected(engine):
 @pytest.mark.asyncio
 async def test_train_on_historical_insufficient(engine, tmp_path, monkeypatch):
     from app.core.config import settings
+
     monkeypatch.setattr(settings, "ML_MODEL_DIR", str(tmp_path))
     events = [_make_event() for _ in range(10)]
     result = await engine.train_on_historical(events)
@@ -132,6 +137,7 @@ async def test_train_on_historical_insufficient(engine, tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_train_on_historical_success(engine, tmp_path, monkeypatch):
     from app.core.config import settings
+
     monkeypatch.setattr(settings, "ML_MODEL_DIR", str(tmp_path))
     events = [_make_event(magnitude=float(i % 8) + 1) for i in range(100)]
     result = await engine.train_on_historical(events)

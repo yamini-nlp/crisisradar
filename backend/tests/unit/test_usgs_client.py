@@ -96,6 +96,7 @@ def test_circuit_breaker_resets_on_success():
 
 def test_circuit_breaker_half_open_after_timeout():
     import time
+
     cb = CircuitBreaker(failure_threshold=1, timeout_seconds=1)
     cb.record_failure()
     assert cb.is_open
@@ -143,7 +144,12 @@ def test_usgs_parse_feature_low_magnitude_tags():
 
 def test_usgs_parse_feature_missing_geometry():
     client = USGSClient()
-    feature = {"type": "Feature", "id": "bad_feature", "properties": {}, "geometry": {"type": "Point", "coordinates": []}}
+    feature = {
+        "type": "Feature",
+        "id": "bad_feature",
+        "properties": {},
+        "geometry": {"type": "Point", "coordinates": []},
+    }
     event = client._parse_feature(feature)
     assert event is None
 
@@ -219,6 +225,7 @@ async def test_usgs_circuit_breaker_blocks_requests():
 async def test_usgs_fetch_handles_http_error():
     with patch("httpx.AsyncClient.get") as mock_get:
         import httpx
+
         mock_response = MagicMock()
         mock_response.status_code = 503
         mock_get.side_effect = httpx.HTTPStatusError(

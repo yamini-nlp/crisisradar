@@ -18,7 +18,9 @@ from app.domain.services.clustering_service import (
 )
 
 
-def make_event(lat: float, lon: float, event_type: EventType = EventType.EARTHQUAKE, score: float = 5.0) -> CrisisEvent:
+def make_event(
+    lat: float, lon: float, event_type: EventType = EventType.EARTHQUAKE, score: float = 5.0
+) -> CrisisEvent:
     event = CrisisEvent(
         id=uuid4(),
         external_id=f"test_{lat}_{lon}",
@@ -208,7 +210,9 @@ def test_spatial_radius_search_finds_nearby(service, japan_cluster_events):
 def test_spatial_radius_search_excludes_distant(service, japan_cluster_events):
     center = GeoPoint(latitude=35.68, longitude=139.77)
     very_small_radius = 0.1
-    results = service.spatial_radius_search(center, radius_km=very_small_radius, events=japan_cluster_events)
+    results = service.spatial_radius_search(
+        center, radius_km=very_small_radius, events=japan_cluster_events
+    )
     assert len(results) <= len(japan_cluster_events)
 
 
@@ -229,9 +233,7 @@ def test_spatial_radius_search_empty_events(service):
 def test_mixed_type_cluster_dominant(service):
     events = [
         make_event(35.0 + i * 0.01, 139.0 + i * 0.01, EventType.EARTHQUAKE) for i in range(4)
-    ] + [
-        make_event(35.05, 139.05, EventType.WILDFIRE)
-    ]
+    ] + [make_event(35.05, 139.05, EventType.WILDFIRE)]
     clusters = service.cluster_events(events)
     if clusters:
         assert clusters[0].dominant_event_type == EventType.EARTHQUAKE

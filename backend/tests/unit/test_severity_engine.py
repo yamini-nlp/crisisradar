@@ -1,6 +1,7 @@
-import pytest
 from datetime import datetime
 from uuid import uuid4
+
+import pytest
 
 from app.domain.entities.crisis_event import (
     CrisisEvent,

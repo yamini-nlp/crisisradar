@@ -1,10 +1,16 @@
-import pytest
 from datetime import datetime
 from uuid import uuid4
 
+import pytest
+
 from app.domain.entities.crisis_event import (
-    CrisisEvent, EventStatus, EventType, GeoPoint, IngestionSource,
-    SeverityLevel, SeverityScore,
+    CrisisEvent,
+    EventStatus,
+    EventType,
+    GeoPoint,
+    IngestionSource,
+    SeverityLevel,
+    SeverityScore,
 )
 from app.ml.models.anomaly_engine import AnomalyDetectionEngine
 

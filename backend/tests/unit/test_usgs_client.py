@@ -1,11 +1,10 @@
+from datetime import datetime
+from unittest.mock import MagicMock, patch
+
 import pytest
-from datetime import datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
-import json
 
-from app.domain.entities.crisis_event import EventType, IngestionSource, GeoPoint
-from app.infrastructure.external.clients.usgs_client import USGSClient, CircuitBreaker
-
+from app.domain.entities.crisis_event import EventType, IngestionSource
+from app.infrastructure.external.clients.usgs_client import CircuitBreaker, USGSClient
 
 SAMPLE_USGS_RESPONSE = {
     "type": "FeatureCollection",

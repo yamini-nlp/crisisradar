@@ -1,6 +1,7 @@
-import pytest
 from datetime import datetime
 from uuid import uuid4
+
+import pytest
 
 from app.domain.entities.crisis_event import (
     CrisisEvent,
@@ -8,8 +9,8 @@ from app.domain.entities.crisis_event import (
     EventType,
     GeoPoint,
     IngestionSource,
-    SeverityScore,
     SeverityLevel,
+    SeverityScore,
 )
 from app.domain.services.clustering_service import (
     GeospatialClusteringService,

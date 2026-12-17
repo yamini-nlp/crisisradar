@@ -2,11 +2,14 @@
 
 import { useEffect, useRef } from "react";
 import type { WSMessage } from "@/types";
+import { apiClient } from "@/services/api";
 import { useAlertStore, useEventStore, useUIStore, useWSStore } from "@/stores";
+import { useAuthStore } from "@/stores/auth";
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL ?? "ws://localhost:8000/ws/events";
 const RECONNECT_DELAY_MS = 3000;
 const MAX_RECONNECT_ATTEMPTS = 10;
+const WS_POLICY_VIOLATION = 1008;
 
 export function useWebSocket() {
   const ws = useRef<WebSocket | null>(null);
@@ -23,15 +26,16 @@ export function useWebSocket() {
     if (isUnmounting.current) return;
     if (ws.current?.readyState === WebSocket.OPEN) return;
 
+    const token = apiClient.getToken();
+    if (!token) return;
+
     try {
       const socket = new WebSocket(WS_URL);
       ws.current = socket;
 
       socket.onopen = () => {
         if (ws.current !== socket) return;
-        reconnectAttempts.current = 0;
-        setConnected(true);
-        addToast("Connected to live data stream", "info");
+        socket.send(JSON.stringify({ type: "auth", token }));
       };
 
       socket.onmessage = (evt) => {
@@ -44,9 +48,13 @@ export function useWebSocket() {
         }
       };
 
-      socket.onclose = () => {
+      socket.onclose = (evt) => {
         if (ws.current !== socket) return;
         setConnected(false);
+        if (evt.code === WS_POLICY_VIOLATION) {
+          useAuthStore.getState().logout();
+          return;
+        }
         if (!isUnmounting.current) {
           scheduleReconnect();
         }
@@ -63,6 +71,9 @@ export function useWebSocket() {
   const handleMessage = (msg: WSMessage) => {
     switch (msg.type) {
       case "initial_state":
+        reconnectAttempts.current = 0;
+        setConnected(true);
+        addToast("Connected to live data stream", "info");
         if (msg.events) setEvents(msg.events);
         if (msg.connection_count !== undefined) setConnectionCount(msg.connection_count);
         if (msg.timestamp) setLastHeartbeat(msg.timestamp);

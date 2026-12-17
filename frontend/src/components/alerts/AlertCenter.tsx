@@ -50,7 +50,7 @@ export function AlertCenter() {
   const allItems = allAlerts?.items ?? [];
 
   const handleAcknowledge = (id: string) => {
-    acknowledgeAlert.mutate({ id, by: "analyst" });
+    acknowledgeAlert.mutate({ id });
     useAlertStore.getState().acknowledgeAlert(id);
   };
 

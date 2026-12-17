@@ -3,7 +3,7 @@
 import { useState } from "react";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, BarChart, Bar, ReferenceLine, Legend,
+  ResponsiveContainer, BarChart, Bar, ReferenceLine,
 } from "recharts";
 import { format, parseISO } from "date-fns";
 import { TrendingUp, TrendingDown, Minus, Calendar, RefreshCw } from "lucide-react";
@@ -53,10 +53,15 @@ export function TrendChart() {
     days,
   });
 
+  const labelPattern =
+    interval === "hour" ? "MMM d HH:mm" : interval === "month" ? "MMM yyyy" : "MMM d";
+  const formatBucket = (timestamp: string) => format(parseISO(timestamp), labelPattern);
+
   const series = data?.series.map((pt) => ({
     ...pt,
-    label: format(parseISO(pt.timestamp), interval === "hour" ? "HH:mm" : interval === "day" ? "MMM d" : interval === "week" ? "MMM d" : "MMM yyyy"),
+    label: formatBucket(pt.timestamp),
   })) ?? [];
+  const anomalyLabels = (data?.anomaly_periods ?? []).map(formatBucket);
 
   const TrendIcon =
     data?.trend_direction === "increasing" ? TrendingUp :
@@ -169,6 +174,9 @@ export function TrendChart() {
                   width={32}
                 />
                 <Tooltip content={<CustomTooltip />} />
+                {anomalyLabels.map((label) => (
+                  <ReferenceLine key={label} x={label} stroke="#ef4444" strokeDasharray="3 3" />
+                ))}
                 <Area
                   type="monotone"
                   dataKey="count"
@@ -197,12 +205,22 @@ export function TrendChart() {
                   width={32}
                 />
                 <Tooltip content={<CustomTooltip />} />
+                {anomalyLabels.map((label) => (
+                  <ReferenceLine key={label} x={label} stroke="#ef4444" strokeDasharray="3 3" />
+                ))}
                 <Bar dataKey="count" name="Events" fill="#2563ff" fillOpacity={0.7} radius={[2, 2, 0, 0]} />
               </BarChart>
             )}
           </ResponsiveContainer>
         )}
       </div>
+
+      {anomalyLabels.length > 0 && (
+        <p className="text-[10px] font-mono text-cr-critical">
+          {anomalyLabels.length} statistically anomalous period{anomalyLabels.length === 1 ? "" : "s"} marked
+          with dashed lines
+        </p>
+      )}
 
       {data && series.length > 0 && (
         <div className="grid grid-cols-3 gap-3">

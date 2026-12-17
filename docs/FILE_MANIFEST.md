@@ -1,181 +1,192 @@
-# CrisisRadar — Complete File Manifest
+# CrisisRadar — File Manifest
 
+```
 crisisradar/
-├── README.md
-├── Makefile
-├── docker-compose.yml
-│
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+├── airflow/
+│   ├── dags/
+│   │   ├── crisisradar_etl_pipeline.py  # ETL orchestration DAG
+│   │   └── crisisradar_ml_retraining.py  # Anomaly model retraining DAG
+│   └── plugins/
+│       └── airflow_utils.py  # DAG helpers and manifest-aware model saving
 ├── backend/
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   ├── pyproject.toml                    # Ruff + mypy config
-│   ├── pytest.ini
-│   ├── alembic.ini
-│   ├── .env.example
-│   │
-│   ├── app/
+│   ├── alembic/
+│   │   ├── versions/
+│   │   │   ├── 001_initial.py
+│   │   │   ├── 002_relabel_attributions.py  # Corrects legacy escalation attribution labels
+│   │   │   └── __init__.py
 │   │   ├── __init__.py
-│   │   ├── main.py                       # FastAPI app, middleware, routes
-│   │   │
+│   │   └── env.py
+│   ├── app/
+│   │   ├── api/
+│   │   │   ├── v1/
+│   │   │   │   ├── endpoints/
+│   │   │   │   │   ├── __init__.py
+│   │   │   │   │   ├── auth.py  # JWT login, API keys, login throttling, current-user dependency
+│   │   │   │   │   ├── events.py  # Events API (authenticated)
+│   │   │   │   │   ├── stats.py  # Stats, trends, clusters, anomalies, alerts, models, quality (authenticated)
+│   │   │   │   │   └── websocket.py  # Live event stream (first-message auth)
+│   │   │   │   ├── __init__.py
+│   │   │   │   └── schemas.py  # Pydantic DTOs
+│   │   │   └── __init__.py
 │   │   ├── core/
 │   │   │   ├── __init__.py
-│   │   │   ├── config.py                 # Pydantic settings
-│   │   │   └── logging.py                # Structured logging (structlog)
-│   │   │
-│   │   ├── api/v1/
-│   │   │   ├── __init__.py
-│   │   │   ├── schemas.py                # Pydantic v2 DTOs
-│   │   │   └── endpoints/
-│   │   │       ├── __init__.py
-│   │   │       ├── auth.py               # JWT auth + API key
-│   │   │       ├── events.py             # Events CRUD
-│   │   │       ├── stats.py              # Stats, clusters, anomalies, alerts, models, quality
-│   │   │       └── websocket.py          # WebSocket streaming
-│   │   │
+│   │   │   ├── config.py  # Settings and validation
+│   │   │   └── logging.py  # Structured logging
 │   │   ├── domain/
 │   │   │   ├── entities/
 │   │   │   │   ├── __init__.py
-│   │   │   │   └── crisis_event.py       # All domain entities + enums
+│   │   │   │   └── crisis_event.py
 │   │   │   ├── repositories/
 │   │   │   │   ├── __init__.py
-│   │   │   │   └── interfaces.py         # ABC repository interfaces
-│   │   │   └── services/
-│   │   │       ├── __init__.py
-│   │   │       └── clustering_service.py # HDBSCAN/DBSCAN + hotspot detection
-│   │   │
+│   │   │   │   └── interfaces.py
+│   │   │   ├── services/
+│   │   │   │   ├── __init__.py
+│   │   │   │   └── clustering_service.py  # HDBSCAN (scikit-learn) / DBSCAN clustering
+│   │   │   └── __init__.py
 │   │   ├── infrastructure/
 │   │   │   ├── database/
 │   │   │   │   ├── models/
 │   │   │   │   │   ├── __init__.py
-│   │   │   │   │   └── orm_models.py     # SQLAlchemy + GeoAlchemy2 ORM models
+│   │   │   │   │   └── orm_models.py
 │   │   │   │   ├── repositories/
 │   │   │   │   │   ├── __init__.py
 │   │   │   │   │   ├── crisis_event_repository.py
 │   │   │   │   │   └── mappers.py
-│   │   │   │   └── session.py            # Async session management
-│   │   │   ├── external/clients/
 │   │   │   │   ├── __init__.py
-│   │   │   │   ├── usgs_client.py        # USGS + circuit breaker
-│   │   │   │   ├── nasa_eonet_client.py  # NASA EONET
-│   │   │   │   └── reliefweb_client.py   # ReliefWeb humanitarian
-│   │   │   └── messaging/
-│   │   │       ├── __init__.py
-│   │   │       ├── cache.py              # Redis cache service
-│   │   │       └── alert_delivery.py     # Email, webhook, Slack delivery
-│   │   │
+│   │   │   │   └── session.py
+│   │   │   ├── external/
+│   │   │   │   ├── clients/
+│   │   │   │   │   ├── __init__.py
+│   │   │   │   │   ├── nasa_eonet_client.py
+│   │   │   │   │   ├── reliefweb_client.py
+│   │   │   │   │   └── usgs_client.py
+│   │   │   │   └── __init__.py
+│   │   │   └── __init__.py
 │   │   ├── ml/
 │   │   │   ├── models/
 │   │   │   │   ├── __init__.py
-│   │   │   │   ├── severity_engine.py    # Severity scoring (rule-based + XGBoost)
-│   │   │   │   ├── escalation_engine.py  # 7-day escalation (XGBoost + SHAP)
-│   │   │   │   └── anomaly_engine.py     # Isolation Forest anomaly detection
-│   │   │   ├── features/
-│   │   │   │   ├── __init__.py
-│   │   │   │   └── feature_store.py      # File-system feature store
-│   │   │   └── pipelines/
-│   │   │       ├── __init__.py
-│   │   │       └── training_pipeline.py  # Training pipelines for all models
-│   │   │
-│   │   ├── nlp/
+│   │   │   │   ├── anomaly_engine.py  # Isolation Forest anomaly detection
+│   │   │   │   ├── escalation_engine.py  # 7-day escalation forecasting with labelled attributions
+│   │   │   │   └── severity_engine.py  # Severity scoring
 │   │   │   ├── __init__.py
-│   │   │   └── processor.py              # spaCy + transformers NLP pipeline
-│   │   │
+│   │   │   └── model_loader.py  # Manifest-verified model loading and saving
 │   │   ├── monitoring/
 │   │   │   ├── __init__.py
-│   │   │   └── metrics.py                # Prometheus metrics registry
-│   │   │
-│   │   └── workers/
-│   │       ├── __init__.py
-│   │       ├── celery_app.py             # Celery app + beat schedule
-│   │       └── tasks.py                  # All Celery tasks
-│   │
-│   ├── alembic/
-│   │   ├── env.py                        # Async Alembic env
-│   │   └── versions/
-│   │       └── 001_initial.py            # Initial schema migration
-│   │
-│   └── tests/
-│       ├── unit/
-│       │   ├── test_severity_engine.py
-│       │   ├── test_escalation_engine.py
-│       │   ├── test_anomaly_engine.py
-│       │   ├── test_clustering_service.py
-│       │   └── test_usgs_client.py
-│       ├── integration/                  # (DB integration tests)
-│       └── api/
-│           └── test_events_api.py
-│
+│   │   │   ├── collector.py  # Database-backed gauge refresh loop
+│   │   │   └── metrics.py  # Prometheus metric definitions
+│   │   ├── workers/
+│   │   │   ├── __init__.py
+│   │   │   ├── celery_app.py  # Celery app and beat schedule
+│   │   │   └── tasks.py  # Ingestion, scoring, clustering, alert and quality tasks
+│   │   ├── __init__.py
+│   │   └── main.py  # FastAPI app, middleware, metrics endpoint
+│   ├── ml_models/
+│   │   ├── anomaly_model.pkl  # Committed model (scikit-learn 1.9.0)
+│   │   ├── anomaly_scaler.pkl  # Committed scaler (scikit-learn 1.9.0)
+│   │   └── manifest.json  # SHA-256 and scikit-learn version of each model artifact
+│   ├── tests/
+│   │   ├── api/
+│   │   │   ├── __init__.py
+│   │   │   ├── test_events_api.py
+│   │   │   └── test_websocket_auth.py
+│   │   ├── integration/
+│   │   │   ├── __init__.py
+│   │   │   └── test_database_api.py
+│   │   ├── unit/
+│   │   │   ├── __init__.py
+│   │   │   ├── test_anomaly_engine.py
+│   │   │   ├── test_auth.py
+│   │   │   ├── test_clustering_service.py
+│   │   │   ├── test_escalation_engine.py
+│   │   │   ├── test_model_loader.py
+│   │   │   ├── test_severity_engine.py
+│   │   │   └── test_usgs_client.py
+│   │   ├── __init__.py
+│   │   └── conftest.py
+│   ├── .dockerignore
+│   ├── .env.example  # Environment template (no secrets)
+│   ├── alembic.ini  # Alembic configuration (URL comes from settings)
+│   ├── Dockerfile  # Development and production targets
+│   ├── pyproject.toml  # Ruff configuration
+│   ├── pytest.ini  # Pytest configuration
+│   ├── requirements-dev.txt  # Test and lint dependencies
+│   ├── requirements-training.txt  # Standalone training dependencies
+│   ├── requirements.txt  # Runtime dependencies
+│   └── train_anomaly_model.py  # Trains the anomaly model from USGS data
+├── docs/
+│   └── FILE_MANIFEST.md
 ├── frontend/
-│   ├── Dockerfile
-│   ├── package.json
-│   ├── next.config.ts
-│   ├── tsconfig.json
-│   ├── tailwind.config.ts
-│   ├── postcss.config.js
-│   ├── jest.config.js
+│   ├── public/
+│   │   └── .gitkeep
+│   ├── src/
+│   │   ├── app/
+│   │   │   ├── globals.css
+│   │   │   ├── layout.tsx
+│   │   │   └── page.tsx
+│   │   ├── components/
+│   │   │   ├── alerts/
+│   │   │   │   └── AlertCenter.tsx
+│   │   │   ├── auth/
+│   │   │   │   ├── AuthGate.tsx  # Renders the app only when signed in
+│   │   │   │   └── LoginScreen.tsx  # Sign-in form
+│   │   │   ├── charts/
+│   │   │   │   ├── DataQualityDashboard.tsx
+│   │   │   │   ├── MLModelDashboard.tsx
+│   │   │   │   ├── StatsOverview.tsx
+│   │   │   │   └── TrendChart.tsx
+│   │   │   ├── events/
+│   │   │   │   ├── EventDetailDrawer.tsx
+│   │   │   │   └── EventFeed.tsx
+│   │   │   ├── layout/
+│   │   │   │   ├── Providers.tsx
+│   │   │   │   ├── Sidebar.tsx
+│   │   │   │   └── TopNav.tsx
+│   │   │   └── map/
+│   │   │       └── CrisisMap.tsx
+│   │   ├── hooks/
+│   │   │   ├── useQueries.ts
+│   │   │   └── useWebSocket.ts
+│   │   ├── services/
+│   │   │   └── api.ts
+│   │   ├── stores/
+│   │   │   ├── auth.ts  # Session state
+│   │   │   └── index.ts
+│   │   └── types/
+│   │       └── index.ts
+│   ├── tests/
+│   │   ├── api.test.ts
+│   │   ├── auth.test.ts
+│   │   ├── EventFeed.test.tsx
+│   │   ├── setup.ts
+│   │   └── stores.test.ts
 │   ├── .eslintrc.json
-│   │
-│   └── src/
-│       ├── app/
-│       │   ├── layout.tsx                # Root layout with providers
-│       │   ├── page.tsx                  # Dashboard page (panel routing)
-│       │   └── globals.css               # CrisisRadar design system
-│       │
-│       ├── components/
-│       │   ├── layout/
-│       │   │   ├── Providers.tsx         # QueryClient provider
-│       │   │   └── TopNav.tsx            # Navigation bar
-│       │   ├── map/
-│       │   │   └── CrisisMap.tsx         # Mapbox GL live map
-│       │   ├── events/
-│       │   │   ├── EventFeed.tsx         # Live event feed + filters
-│       │   │   └── EventDetailDrawer.tsx # Full ML insight drawer
-│       │   ├── charts/
-│       │   │   ├── StatsOverview.tsx     # Global statistics
-│       │   │   ├── TrendChart.tsx        # Temporal trend analysis
-│       │   │   ├── MLModelDashboard.tsx  # ML model registry
-│       │   │   └── DataQualityDashboard.tsx
-│       │   └── alerts/
-│       │       └── AlertCenter.tsx       # Alert management
-│       │
-│       ├── hooks/
-│       │   ├── useWebSocket.ts           # WS connection with reconnect
-│       │   └── useQueries.ts             # React Query hooks
-│       │
-│       ├── services/
-│       │   └── api.ts                    # Axios API client
-│       │
-│       ├── stores/
-│       │   └── index.ts                  # Zustand state stores
-│       │
-│       └── types/
-│           └── index.ts                  # TypeScript types + constants
-│
-├── airflow/
-│   ├── dags/
-│   │   ├── crisisradar_etl_pipeline.py   # Main ETL (every 15min)
-│   │   └── crisisradar_ml_retraining.py  # Monthly ML retraining
-│   └── plugins/
-│       └── airflow_utils.py              # Shared DAG utilities
-│
+│   ├── Dockerfile
+│   ├── jest.config.js
+│   ├── next.config.ts
+│   ├── package.json
+│   ├── postcss.config.js
+│   ├── tailwind.config.ts
+│   └── tsconfig.json
 ├── infrastructure/
 │   ├── docker/
-│   │   └── postgres-init.sql             # PostGIS + extension init
-│   ├── nginx/
-│   │   └── nginx.conf                    # Reverse proxy + SSL + rate limiting
-│   ├── prometheus/
-│   │   └── prometheus.yml                # Metrics scrape config
-│   └── grafana/
-│       ├── provisioning/
-│       │   ├── datasources.yml
-│       │   └── dashboards.yml
-│       └── dashboards/
-│           └── overview.json             # CrisisRadar Grafana dashboard
-│
-├── shared/
-│   └── constants/
-│       └── domain.py                     # Cross-service domain constants
-│
-└── .github/
-    └── workflows/
-        └── ci.yml                        # Full CI/CD pipeline
+│   │   └── postgres-init.sql  # PostGIS extensions and UTC timezone
+│   ├── grafana/
+│   │   ├── dashboards/
+│   │   │   └── overview.json  # Dashboard built from recorded metrics
+│   │   └── provisioning/
+│   │       ├── dashboards.yml
+│   │       └── datasources.yml
+│   └── prometheus/
+│       └── prometheus.yml  # Scrapes the backend /metrics
+├── scripts/
+│   └── generate_env.py  # Generates backend/.env with random secrets
+├── .editorconfig  # Editor defaults (final newline)
+├── .gitattributes
+├── .gitignore
+├── docker-compose.yml  # Full stack (reads backend/.env)
+├── Makefile  # Developer commands
+└── README.md  # Project overview, setup, API and limitations
+```

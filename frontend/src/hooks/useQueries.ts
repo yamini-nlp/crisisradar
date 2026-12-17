@@ -101,7 +101,7 @@ export function useAlerts(acknowledged?: boolean) {
 export function useAcknowledgeAlert() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, by }: { id: string; by?: string }) => apiClient.acknowledgeAlert(id, by),
+    mutationFn: ({ id }: { id: string }) => apiClient.acknowledgeAlert(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["alerts"] });
     },

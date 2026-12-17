@@ -182,11 +182,7 @@ describe("ApiClient.getStats", () => {
 describe("ApiClient.acknowledgeAlert", () => {
   it("calls patch on correct endpoint", async () => {
     mockInstance.patch.mockResolvedValueOnce({ data: { id: "alert-1", acknowledged: true } });
-    await apiClient.acknowledgeAlert("alert-1", "analyst");
-    expect(mockInstance.patch).toHaveBeenCalledWith(
-      "/alerts/alert-1/acknowledge",
-      null,
-      { params: { acknowledged_by: "analyst" } }
-    );
+    await apiClient.acknowledgeAlert("alert-1");
+    expect(mockInstance.patch).toHaveBeenCalledWith("/alerts/alert-1/acknowledge");
   });
 });

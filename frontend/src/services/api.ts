@@ -15,10 +15,40 @@ import type {
 } from "@/types";
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+const TOKEN_KEY = "cr_token";
+const LOGIN_PATH = "/auth/login";
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  username: string;
+  role: string;
+}
+
+export interface TokenClaims {
+  sub: string;
+  role: string;
+  exp: number;
+}
+
+export function parseTokenClaims(token: string): TokenClaims | null {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const claims = JSON.parse(atob(padded));
+    if (typeof claims.sub !== "string" || typeof claims.exp !== "number") return null;
+    return { sub: claims.sub, role: String(claims.role ?? ""), exp: claims.exp };
+  } catch {
+    return null;
+  }
+}
 
 class ApiClient {
   private client: AxiosInstance;
-  private token: string | null = null;
+  private unauthorizedHandler: (() => void) | null = null;
 
   constructor() {
     this.client = axios.create({
@@ -28,37 +58,42 @@ class ApiClient {
     });
 
     this.client.interceptors.request.use((config) => {
-      const t = this.token ?? (typeof window !== "undefined" ? localStorage.getItem("cr_token") : null);
-      if (t) config.headers.Authorization = `Bearer ${t}`;
+      const token = this.getToken();
+      if (token) config.headers.Authorization = `Bearer ${token}`;
       return config;
     });
 
     this.client.interceptors.response.use(
       (r) => r,
       (err) => {
-        if (err.response?.status === 401) {
-          this.token = null;
-          if (typeof window !== "undefined") {
-            localStorage.removeItem("cr_token");
-          }
+        if (err.response?.status === 401 && err.config?.url !== LOGIN_PATH) {
+          this.clearToken();
+          this.unauthorizedHandler?.();
         }
         return Promise.reject(err);
       }
     );
   }
 
+  setUnauthorizedHandler(handler: (() => void) | null) {
+    this.unauthorizedHandler = handler;
+  }
+
+  getToken(): string | null {
+    if (typeof window === "undefined") return null;
+    return localStorage.getItem(TOKEN_KEY);
+  }
+
   setToken(token: string) {
-    this.token = token;
-    if (typeof window !== "undefined") localStorage.setItem("cr_token", token);
+    if (typeof window !== "undefined") localStorage.setItem(TOKEN_KEY, token);
   }
 
   clearToken() {
-    this.token = null;
-    if (typeof window !== "undefined") localStorage.removeItem("cr_token");
+    if (typeof window !== "undefined") localStorage.removeItem(TOKEN_KEY);
   }
 
-  async login(username: string, password: string): Promise<{ access_token: string; token_type: string; expires_in: number }> {
-    const res = await this.client.post("/auth/login", { username, password });
+  async login(username: string, password: string): Promise<LoginResponse> {
+    const res = await this.client.post(LOGIN_PATH, { username, password });
     return res.data;
   }
 
@@ -129,8 +164,8 @@ class ApiClient {
     return res.data;
   }
 
-  async acknowledgeAlert(id: string, by = "user"): Promise<void> {
-    await this.client.patch(`/alerts/${id}/acknowledge`, null, { params: { acknowledged_by: by } });
+  async acknowledgeAlert(id: string): Promise<void> {
+    await this.client.patch(`/alerts/${id}/acknowledge`);
   }
 
   async createAlertRule(rule: Omit<AlertRule, "id" | "is_active" | "created_at">): Promise<AlertRule> {

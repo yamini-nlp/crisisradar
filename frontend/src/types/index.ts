@@ -42,9 +42,10 @@ export interface EscalationPrediction {
   top_factors: Array<{
     factor: string;
     technical_name: string;
-    shap_value: number;
+    contribution: number;
     direction: string;
     magnitude: number;
+    method: "shap_tree_explainer" | "rule_based_additive_contribution";
   }>;
   shap_values: Record<string, number>;
   model_version: string;

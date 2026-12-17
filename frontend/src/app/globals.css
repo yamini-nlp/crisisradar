@@ -206,32 +206,3 @@
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite;
 }
-
-.mapboxgl-popup-content {
-  background: var(--cr-elevated) !important;
-  border: 1px solid var(--cr-border-bright) !important;
-  border-radius: 6px !important;
-  color: var(--cr-text) !important;
-  padding: 12px !important;
-  font-family: var(--font-syne) !important;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6) !important;
-}
-
-.mapboxgl-popup-tip {
-  border-top-color: var(--cr-elevated) !important;
-  border-bottom-color: var(--cr-elevated) !important;
-}
-
-.mapboxgl-ctrl-group {
-  background: var(--cr-surface) !important;
-  border: 1px solid var(--cr-border) !important;
-}
-
-.mapboxgl-ctrl-group button {
-  background: transparent !important;
-  color: var(--cr-text-muted) !important;
-}
-
-.mapboxgl-ctrl-group button:hover {
-  background: var(--cr-elevated) !important;
-}

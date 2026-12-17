@@ -54,10 +54,9 @@ export function MLModelDashboard() {
         </p>
         <div className="glass-panel rounded-md p-4 mt-4 w-full max-w-sm text-[10px] font-mono text-cr-muted space-y-1">
           <p className="text-cr-dim uppercase tracking-widest mb-2">Built-in Models</p>
-          <ModelPlaceholder name="Severity Scoring Engine" type="rule-based + xgboost" status="active" />
-          <ModelPlaceholder name="Escalation Forecaster" type="xgboost + shap" status="active" />
+          <ModelPlaceholder name="Severity Scoring Engine" type="rule-based" status="active" />
+          <ModelPlaceholder name="Escalation Forecaster" type="rule-based additive contributions" status="active" />
           <ModelPlaceholder name="Anomaly Detector" type="isolation forest" status="active" />
-          <ModelPlaceholder name="NLP Processor" type="distilbert + spacy" status="active" />
         </div>
       </div>
     );

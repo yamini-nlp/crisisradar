@@ -1,14 +1,17 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { Bell, Cpu, Radio } from "lucide-react";
+import { Bell, LogOut, Radio } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { useUIStore, useWSStore } from "@/stores";
 import { useAlerts, useStats } from "@/hooks/useQueries";
+import { useAuthStore } from "@/stores/auth";
 
 export function TopNav() {
   const { isConnected, lastHeartbeat, connectionCount } = useWSStore();
   const { setActivePanel } = useUIStore();
+  const username = useAuthStore((s) => s.username);
+  const logout = useAuthStore((s) => s.logout);
   const { data: stats } = useStats();
   const { data: pendingAlerts } = useAlerts(false);
   const unreadCount = pendingAlerts?.total ?? 0;
@@ -50,8 +53,10 @@ export function TopNav() {
           )}
         </button>
         <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-cr-surface border border-cr">
-          <Cpu className="w-3 h-3 text-cr-accent" />
-          <span className="font-mono text-[10px] text-cr-muted">ML ONLINE</span>
+          <span className="font-mono text-[10px] text-cr-muted">{username}</span>
+          <button onClick={logout} aria-label="Sign out" className="text-cr-muted hover:text-cr-accent">
+            <LogOut className="w-3 h-3" />
+          </button>
         </div>
       </div>
     </header>
